@@ -2,12 +2,10 @@ import type { CodePaneSession } from './NavigationSession.ts';
 import { NavigationSession } from './NavigationSession.ts';
 import type { EditorTabsState, SourceTab } from './TabSession.ts';
 import { TabSession } from './TabSession.ts';
-import type { SearchPanelState } from './SearchPanelState.ts';
 
 export interface FolderSession {
 	editor: CodePaneSession;
 	tabs: EditorTabsState;
-	search: SearchPanelState;
 	treeQuery: string;
 	changesQuery: string;
 }

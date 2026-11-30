@@ -1,4 +1,3 @@
-import type {SearchMode} from './SearchPreferences.ts';
 import type {SearchShortcuts} from './Shortcuts.ts';
 import {DEFAULT_SHORTCUTS} from './Shortcuts.ts';
 import {DEFAULT_EXCLUDED_FILES} from '../files/index.ts';
@@ -8,7 +7,6 @@ export type SyntaxTheme = 'obsidian' | 'cursor-monokai' | 'dark-plus' | 'one-dar
 /** Persisted plugin settings stored in `data.json`. */
 export interface SourceObserverSettings {
 	replaceFileExplorer: boolean;
-	searchMode: SearchMode;
 	shortcuts: SearchShortcuts;
 	doubleShiftSearch: boolean;
 	lastOpenedPath: string;
@@ -33,7 +31,6 @@ export interface SourceObserverSettings {
 
 export const DEFAULT_SETTINGS: SourceObserverSettings = {
 	replaceFileExplorer: false,
-	searchMode: 'vscode',
 	shortcuts: DEFAULT_SHORTCUTS,
 	doubleShiftSearch: true,
 	lastOpenedPath: '',

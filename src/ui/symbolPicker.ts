@@ -8,19 +8,19 @@ function flatten(symbols: LspSymbol[]): LspSymbol[] {
 	return symbols.flatMap((symbol) => [symbol, ...flatten(symbol.children ?? [])]);
 }
 
-/** Uses actual language-server symbols, rather than guessing declarations from text. */
+/** Lists the current file's language-server symbols, rather than guessing declarations from text. */
 export class SymbolPicker extends SuggestModal<LspSymbol> {
 	private sequence = 0;
-	constructor(app: App, private lsp: LspNavigation, private filePath: string | undefined,
+	constructor(app: App, private lsp: LspNavigation, private filePath: string,
 		private select: (filePath: string, line: number, column: number) => void) {
 		super(app);
 		this.modalEl.addClass('so-symbol-picker');
-		this.setPlaceholder(filePath ? 'Go to symbol in file…' : 'Go to symbol in workspace…');
+		this.setPlaceholder('Go to symbol in file…');
 		this.setInstructions([{ command: '↑↓', purpose: 'Select' }, { command: '↵', purpose: 'Open symbol' }, { command: 'esc', purpose: 'Close' }]);
 	}
 	async getSuggestions(query: string): Promise<LspSymbol[]> {
 		const seq = ++this.sequence;
-		const symbols = flatten(await this.lsp.symbols(this.filePath ? undefined : query, this.filePath));
+		const symbols = flatten(await this.lsp.symbols(undefined, this.filePath));
 		if (seq !== this.sequence) return [];
 		return symbols.filter((symbol) => symbol.name.toLowerCase().includes(query.toLowerCase())).slice(0, 200);
 	}

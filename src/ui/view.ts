@@ -15,19 +15,17 @@ import { confirmAction, chooseDocumentConflict } from './confirmModal.ts';
 import { promptForName } from './nameModal.ts';
 import { containsFile } from '../files/index.ts';
 import { CodePane } from './codePane.ts';
-import { SearchPanel } from './searchPanel.ts';
 import { EditorTabs, type SourceTab } from './editorTabs.ts';
 import { FolderTabs } from './folderTabs.ts';
 import { normalizeFolderWorkspace } from '../workspace/index.ts';
 import { SymbolPicker } from './symbolPicker.ts';
-import { FilePicker } from './filePicker.ts';
 import { SearchEverywhereModal, type EverywhereState } from './searchEverywhereModal.ts';
 import { FindInFilesModal } from './findInFilesModal.ts';
 import { addVerticalSplitter } from './verticalSplitter.ts';
 import type { FindInFilesState } from '../search/index.ts';
 import {bindShortcuts} from './searchShortcuts.ts';
 import {normalizeShortcuts} from '../app/index.ts';
-import { registerDoubleShiftSearch } from './searchMode.ts';
+import { registerDoubleShiftSearch } from './doubleShiftSearch.ts';
 import type { SearchTab, SearchAction, EverywhereResult } from '../search/index.ts';
 
 import { LspNavigation, navigationAdapters } from './lspNavigation.ts';
@@ -63,10 +61,10 @@ export class SourceObserverView extends ItemView {
  private get workspaceController() {
   return this.controllerState ??= new WorkspaceController(this.workspaceSession, {
    closed:()=>this.closed, prepareDocument:()=>this.codePane.prepareToLeave(),
-   captureFolder:()=>({editor:this.codePane.captureSession(),tabs:this.editorTabs.captureState(),search:this.searchPanel.captureState(),treeQuery:this.treeSearchInput.value,changesQuery:this.changesQuery}),
+   captureFolder:()=>({editor:this.codePane.captureSession(),tabs:this.editorTabs.captureState(),treeQuery:this.treeSearchInput.value,changesQuery:this.changesQuery}),
    restoreEditor:session=>this.codePane.restorePreparedSession(session),
    beforeChange:()=>{
-    ++this.workspaceSession.contentGeneration; this.filePicker?.close();this.everywhere?.close();this.findInFiles?.close();this.stopWatching();
+    ++this.workspaceSession.contentGeneration; this.everywhere?.close();this.findInFiles?.close();this.stopWatching();
     if(this.treeSearchTimer!==null) {window.clearTimeout(this.treeSearchTimer);this.treeSearchTimer=null;}
     this.indexedWorktrees=[];this.isRepo=false;this.gitRoot='';this.gitContext=null;this.repositoryContext=null;this.setGitError(null);this.updateGitVisibility();this.allChanges=[];
    },
@@ -75,7 +73,7 @@ export class SourceObserverView extends ItemView {
     this.treeSearchInput.value=session?.treeQuery??'';this.changesQuery=session?.changesQuery??'';this.changesSearchInput.value=this.changesQuery;
     this.treeSearchInput.toggleClass('so-search-input-hidden',!this.treeSearchInput.value);this.changesSearchInput.toggleClass('so-search-input-hidden',!this.changesQuery);
     this.updateChangeCounts();this.renderChanges(this.changesQuery);this.folderTabs.setFolders(this.workspaceSession.folders,dir);
-    this.searchPanel.setRoot(dir);this.searchPanel.restoreState(session?.search??null);this.syncNavigation();
+    this.warmSearchIndex();this.syncNavigation();
    },
    presentFolders:()=>this.folderTabs.setFolders(this.workspaceSession.folders,this.workspaceSession.activeFolder),persistFolders:()=>this.persistFolders(),
    loadTree:dir=>this.fileTree.loadPath(dir),worktrees:dir=>this.plugin.worktrees.roots(dir),applyWorktrees:roots=>{this.indexedWorktrees=roots;},
@@ -111,9 +109,9 @@ export class SourceObserverView extends ItemView {
  private gitErrorLabel?:HTMLElement;
 	private treeSearchTimer: number | null = null;
 	private indexedWorktrees: string[] = [];
-	private searchPanel!: SearchPanel;
+	/** Folder and worktree option of the last filename-index warm-up. */
+	private warmedSearchKey?: string;
 	private editorTabs!: EditorTabs;
-	private filePicker: FilePicker | null = null;
 	private everywhere: SearchEverywhereModal | null = null;
 	private everywhereState?: EverywhereState;
 	private findInFiles: FindInFilesModal | null = null;
@@ -139,7 +137,7 @@ export class SourceObserverView extends ItemView {
 	private syncShortcuts() {
 		this.clearShortcuts?.();
 		this.clearShortcuts = bindShortcuts(this.scope!, normalizeShortcuts(this.plugin.settings.shortcuts), {
-			findInFiles: () => this.focusSearch('content'), everywhere: () => this.openSearchEverywhere(),
+			findInFiles: () => this.openFindInFiles(), everywhere: () => this.openSearchEverywhere(),
 			quickOpen: () => this.openFiles(), quickOpenAlternate: () => this.openFiles(),
 			documentSymbols: () => this.showSymbols(true), workspaceSymbols: () => this.showSymbols(false),
 			findInFile: () => this.codePane.findInFile(), back: () => { void this.codePane.goBack(); }, forward: () => { void this.codePane.goForward(); },
@@ -163,7 +161,7 @@ export class SourceObserverView extends ItemView {
 		const applySidebarFontSize = () => sidebar.setCssProps({ '--so-sidebar-font-size': `${this.plugin.settings.sidebarFontSize}px` });
 		applySidebarFontSize();
 		registerDoubleShiftSearch(this, root,
-			() => !this.closed && this.plugin.settings.searchMode === 'phpstorm' && this.plugin.settings.doubleShiftSearch !== false,
+			() => !this.closed && this.plugin.settings.doubleShiftSearch !== false,
 			() => this.app.workspace.getActiveViewOfType(SourceObserverView) === this || this.plugin.explorerDock.isActive(this),
 			() => this.openSearchEverywhere(), (target) => root.contains(target) || sidebar.contains(target));
 		this.folderTabs = new FolderTabs(sidebar.createDiv(),
@@ -214,7 +212,7 @@ export class SourceObserverView extends ItemView {
 		this.addToolbarButton(toolbar, 'folder-plus', 'Open folders…', () => { void this.openFolderDialog(); });
 		this.addToolbarButton(toolbar, 'arrow-left', 'Go back', () => { void this.codePane.goBack(); });
 		this.addToolbarButton(toolbar, 'arrow-right', 'Go forward', () => { void this.codePane.goForward(); });
-		this.addToolbarButton(toolbar, 'search', 'Search in files', () => this.focusSearch('content'));
+		this.addToolbarButton(toolbar, 'search', 'Search in files', () => this.openFindInFiles());
 		this.addToolbarButton(toolbar, 'search-code', 'Search everywhere', () => this.openSearchEverywhere());
 		this.addToolbarButton(toolbar, 'file-search', 'Quick open file', () => this.openFiles());
 		this.addToolbarButton(toolbar, 'locate-fixed', 'Locate current file in tree', () => { void this.locateCurrentFile(); });
@@ -290,14 +288,6 @@ export class SourceObserverView extends ItemView {
  this.fileTree.setRepositories(this.plugin.repositories,()=>this.observeRepositories(),dir=>this.plugin.worktrees.roots(dir));
 		this.fileTree.setIncludeWorktrees(this.plugin.settings.includeWorktrees);
 		void this.fileTree.setExcludedFiles(this.plugin.settings.excludedFiles);
-		const searchContainer = sections.createDiv({ cls: 'so-workspace-search' });
-		sections.insertBefore(searchContainer, gitSplitter);
-		this.searchPanel = new SearchPanel(searchContainer, (filePath, line, column) => {
-			void this.openSearchResult({ id: filePath, category: 'text', name: '', detail: '', filePath, line: line ?? 1, column });
-		}, (include) => { this.plugin.settings.includeWorktrees = include; void this.plugin.saveSettings(); }, this.plugin.search);
-		this.searchPanel.setIncludeWorktrees(this.plugin.settings.includeWorktrees);
-		this.searchPanel.setShowHidden(this.plugin.settings.showHidden);
-		searchContainer.hidden = this.plugin.settings.searchMode === 'phpstorm';
 
 		this.registerDomEvent(treeSearch, 'input', () => {
 			if (this.treeSearchTimer) window.clearTimeout(this.treeSearchTimer);
@@ -319,8 +309,6 @@ export class SourceObserverView extends ItemView {
 			this.everywhere?.close();
 			for (const lsp of this.searchLsps.values()) lsp.dispose();
 			this.searchLsps.clear();
-			this.filePicker?.close();
-			searchContainer.hidden = this.plugin.settings.searchMode === 'phpstorm';
 			root.toggleClass('so-cursor-theme', this.plugin.settings.syntaxTheme === 'cursor-monokai');
 			this.codePane.setFontOptions(this.plugin.settings.editorFontFamily, this.plugin.settings.editorFontLigatures);
 			this.codePane.setFontSize(this.plugin.settings.fontSize);
@@ -329,8 +317,7 @@ export class SourceObserverView extends ItemView {
 			this.fileTree.setShowHidden(this.plugin.settings.showHidden);
 			this.fileTree.setIncludeWorktrees(this.plugin.settings.includeWorktrees);
 			void this.fileTree.setExcludedFiles(this.plugin.settings.excludedFiles);
-			this.searchPanel.setIncludeWorktrees(this.plugin.settings.includeWorktrees);
-			this.searchPanel.setShowHidden(this.plugin.settings.showHidden);
+			this.warmSearchIndex();
 			this.updateGitVisibility();
    this.observation?.updateScope(this.fileScope());
 			this.syncNavigation();
@@ -726,11 +713,17 @@ export class SourceObserverView extends ItemView {
 		setIcon(this.gitToggle, hidden ? 'panel-bottom-open' : 'panel-bottom-close');
 	}
 
-	focusSearch(mode: 'content' | 'files') {
-		if (this.plugin.settings.searchMode === 'phpstorm') {
-			if (mode === 'content') this.openFindInFiles(); else this.openSearchEverywhere('files');
-		}
-		else this.searchPanel.focus(mode);
+	/** Builds the filename index ahead of the first query for the active folder and worktree option. */
+	private warmSearchIndex() {
+		const root = this.workspaceSession.activeFolder;
+		const include = this.plugin.settings.includeWorktrees;
+		const key = root ? `${root}\0${include}` : '';
+		if (this.closed || key === (this.warmedSearchKey ?? '')) return;
+		this.warmedSearchKey = key;
+		if (!root) return;
+		void this.plugin.search.warm(root, include).catch(() => {
+			// A query reports errors; speculative warming does not notify users.
+		});
 	}
 
 	openFindInFiles() {
@@ -741,7 +734,7 @@ export class SourceObserverView extends ItemView {
 		const context = { root, search: this.plugin.search, selectedPath: this.fileTree.getSelectedPath(), treeFocused: this.fileTree.hasFocus(),
 			currentFile: this.codePane.getCurrentFile(), openFiles: this.editorTabs.captureState().tabs.filter((tab) => tab.kind === 'code').map((tab) => tab.filePath),
 			showHidden: this.plugin.settings.showHidden, includeWorktrees: this.plugin.settings.includeWorktrees };
-		this.everywhere?.close(); this.filePicker?.close();
+		this.everywhere?.close();
 		this.findInFiles = new FindInFilesModal(this.app, context, this.plugin.settings, (match) => {
 			void this.openSearchResult({ ...match, category: 'text', rootPath: root, id: 'find-result', name: match.text, detail: match.filePath })
 				.catch(() => new Notice('Could not open this search result.'));
@@ -753,12 +746,11 @@ export class SourceObserverView extends ItemView {
 		if (this.closed) return;
 		if (!this.workspaceSession.activeFolder) { new Notice('Open a folder first.'); return; }
 		if (this.everywhere) { this.everywhere.setTab(tab); return; }
-		this.filePicker?.close();
 		this.findInFiles?.close();
 		const actions: SearchAction[] = [
 			{ id: 'quick-open', name: 'Quick open file', run: () => this.openFiles() },
 			{ id: 'locate-current-file', name: 'Locate current file in tree', run: () => { void this.locateCurrentFile(); } },
-			{ id: 'search-in-files', name: 'Search in files', run: () => this.focusSearch('content') },
+			{ id: 'search-in-files', name: 'Search in files', run: () => this.openFindInFiles() },
 			{ id: 'document-symbols', name: 'Go to symbol in file', run: () => this.openSymbols(true) },
 			{ id: 'workspace-symbols', name: 'Go to symbol in workspace', run: () => this.openSymbols(false) },
 			{ id: 'restart-php-navigation', name: 'Restart language navigation', run: () => this.restartNavigation() },
@@ -806,32 +798,19 @@ export class SourceObserverView extends ItemView {
 		return lsp.workspaceSymbols(query);
 	}
 
-	openFiles() {
-		if (this.plugin.settings.searchMode === 'phpstorm') { this.openSearchEverywhere('files'); return; }
-		if (this.closed) return;
-		if (!this.workspaceSession.activeFolder) { new Notice('Open a folder first.'); return; }
-		if (this.filePicker) { this.filePicker.inputEl.focus(); return; }
-		this.filePicker = new FilePicker(this.app, this.workspaceSession.activeFolder, {
-			includeWorktrees: this.plugin.settings.includeWorktrees,
-			showHidden: this.plugin.settings.showHidden,
-		}, (filePath) => {
-			if (this.closed) return;
-			void this.openTab({ filePath, kind: 'code' }).then(() => this.codePane.focus());
-		}, () => { this.filePicker = null; }, this.plugin.search);
-		this.filePicker.open();
-	}
+	openFiles() { this.openSearchEverywhere('files'); }
 
 	openSymbols(document: boolean) { this.showSymbols(document); }
 
 	restartNavigation() { this.plugin.languages.restart(); this.lspKey = ''; this.syncNavigation(); }
 
 	private showSymbols(document: boolean) {
-		if (!document && this.plugin.settings.searchMode === 'phpstorm') { this.openSearchEverywhere('symbols'); return; }
+		if (!document) { this.openSearchEverywhere('symbols'); return; }
 		if (!this.languageNavigation) { new Notice('Enable language navigation in settings.'); return; }
 		const file = this.codePane.getCurrentFile();
-		if (document && (!file || !this.languageNavigation.supports(file))) { new Notice('Open a source file first.'); return; }
+		if (!file || !this.languageNavigation.supports(file)) { new Notice('Open a source file first.'); return; }
 		const folderRequest = this.workspaceSession.folderGeneration;
-		new SymbolPicker(this.app, this.languageNavigation, document ? file ?? undefined : undefined, (filePath, line, column) => {
+		new SymbolPicker(this.app, this.languageNavigation, file, (filePath, line, column) => {
 			if (this.closed || folderRequest !== this.workspaceSession.folderGeneration) return;
 			++this.workspaceSession.contentGeneration; void this.codePane.openAt(filePath, line, column).then(() => this.codePane.focus());
 		}).open();
@@ -847,12 +826,10 @@ export class SourceObserverView extends ItemView {
 		this.folderTabs?.dispose();
 		this.fileTree?.dispose();
 		this.workspaceSession.sessions.clear();
-		this.filePicker?.close();
 		this.everywhere?.close();
 		for (const lsp of this.searchLsps.values()) lsp.dispose();
 		this.searchLsps.clear();
 		++this.workspaceSession.contentGeneration;
-		this.searchPanel?.dispose();
 		this.stopWatching();
 		if (this.treeSearchTimer) { window.clearTimeout(this.treeSearchTimer); this.treeSearchTimer = null; }
 		this.codePane?.disposeView();

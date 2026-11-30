@@ -12,7 +12,7 @@ module.exports = async function run(app, configPath, outputPath) {
  const settingsPath = path.join(pluginDir, 'data.json'), settingsBytes = fs.readFileSync(settingsPath);
  const original = { settings: JSON.parse(JSON.stringify(plugin.settings)), folder: view.repoPath,
   folders: [...view.folderPaths], sessions: new Map(view.folderSessions), previews: new Set(view.previewFiles),
-  editor: view.codePane.captureSession(), tabs: view.editorTabs.captureState(), search: view.searchPanel.captureState(),
+  editor: view.codePane.captureSession(), tabs: view.editorTabs.captureState(),
   treeQuery: view.treeSearchInput.value, changesQuery: view.changesQuery, recentFiles: [...view.recentFiles] };
  const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
  const percentile = (values, fraction) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * fraction) - 1];
@@ -21,7 +21,7 @@ module.exports = async function run(app, configPath, outputPath) {
   environment: { node: process.version, electron: process.versions.electron, chrome: process.versions.chrome,
    appVersion: config.obsidianVersion, pluginSha256: digest(fs.readFileSync(path.join(pluginDir, 'main.js'))),
    configSha256: digest(fs.readFileSync(configPath)), harnessSha256: digest(fs.readFileSync(__filename)),
-   settings: Object.fromEntries(['showHidden', 'includeWorktrees', 'searchMode', 'syntaxTheme', 'fontSize', 'sidebarFontSize', 'replaceFileExplorer', 'excludedFiles', 'phpLsp', 'goLsp'].map(key => [key, original.settings[key]])) }, projects: [] };
+   settings: Object.fromEntries(['showHidden', 'includeWorktrees', 'syntaxTheme', 'fontSize', 'sidebarFontSize', 'replaceFileExplorer', 'excludedFiles', 'phpLsp', 'goLsp'].map(key => [key, original.settings[key]])) }, projects: [] };
  try {
   plugin.settings.phpLsp = false; plugin.settings.goLsp = false; view.syncNavigation();
   for (const project of config.projects) {
@@ -88,7 +88,7 @@ module.exports = async function run(app, configPath, outputPath) {
   view.folderPaths = original.folders;
   view.folderSessions = original.sessions;
   if (original.folder) view.folderSessions.set(original.folder, { editor: original.editor, tabs: original.tabs,
-   search: original.search, treeQuery: original.treeQuery, changesQuery: original.changesQuery });
+   treeQuery: original.treeQuery, changesQuery: original.changesQuery });
   view.previewFiles = original.previews;
   await view.activateFolder(original.folder);
   view.recentFiles = original.recentFiles;

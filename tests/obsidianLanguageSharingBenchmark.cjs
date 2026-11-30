@@ -4,7 +4,7 @@ module.exports=async function(app,tools,outputPath){
  const leaves=app.workspace.getLeavesOfType('source-observer');if(leaves.length!==1)throw Error('Use one Source Observer view');
  const view=require('./helpers/installedViewAccess.cjs')(leaves[0].view),plugin=app.plugins.plugins['source-observer'];if(view.codePane.dirty||view.codePane.conflictPath)throw Error('Resolve the current document first');
  const dataPath=path.join(app.vault.adapter.getBasePath(),app.vault.configDir,'plugins/source-observer/data.json'),bytes=fs.readFileSync(dataPath);
- const original={settings:JSON.parse(JSON.stringify(plugin.settings)),folder:view.repoPath,folders:[...view.folderPaths],sessions:new Map(view.folderSessions),editor:view.codePane.captureSession(),tabs:view.editorTabs.captureState(),search:view.searchPanel.captureState(),treeQuery:view.treeSearchInput.value,changesQuery:view.changesQuery,previews:new Set(view.previewFiles),recent:[...view.recentFiles]};
+ const original={settings:JSON.parse(JSON.stringify(plugin.settings)),folder:view.repoPath,folders:[...view.folderPaths],sessions:new Map(view.folderSessions),editor:view.codePane.captureSession(),tabs:view.editorTabs.captureState(),treeQuery:view.treeSearchInput.value,changesQuery:view.changesQuery,previews:new Set(view.previewFiles),recent:[...view.recentFiles]};
  const root=fs.realpathSync(fs.mkdtempSync(path.join(tools.fixtureParent??os.tmpdir(),'source-observer-language-'))),children=[],spawn=child.spawn;
  const result={schema:1,profile:'Installed background-first then editor reuse, live-buffer symbols and bounded idle shutdown. Disposable project; no latency comparison. Alternating startup probes avoid the pre-existing Intelephense empty-prefix cache; production query behavior is unchanged.',harnessSha256:crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),languages:{},success:false};
  const notify=plugin.languages.notify;result.events=[];plugin.languages.notify=function(event){if(event.type==='failed')result.events.push({type:event.type,message:event.error?.message});return notify.call(this,event);};
@@ -36,7 +36,7 @@ module.exports=async function(app,tools,outputPath){
   try{
    if(editor&&view.codePane.getCurrentFile()?.startsWith(root+path.sep)){const file=view.codePane.getCurrentFile();editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:fs.readFileSync(file,'utf8')}});await view.codePane.save();}
    await view.activateFolder('');plugin.settings=original.settings;view.folderPaths=original.folders;view.folderSessions=original.sessions;view.previewFiles=original.previews;
-   if(original.folder)view.folderSessions.set(original.folder,{editor:original.editor,tabs:original.tabs,search:original.search,treeQuery:original.treeQuery,changesQuery:original.changesQuery});
+   if(original.folder)view.folderSessions.set(original.folder,{editor:original.editor,tabs:original.tabs,treeQuery:original.treeQuery,changesQuery:original.changesQuery});
    await view.activateFolder(original.folder);view.recentFiles=original.recent;plugin.settings=original.settings;fs.writeFileSync(dataPath,bytes);result.settingsRestored=fs.readFileSync(dataPath).equals(bytes);
   }finally{child.spawn=spawn;plugin.languages.notify=notify;fs.rmSync(root,{recursive:true,force:true});result.fixtureRemoved=!fs.existsSync(root);fs.writeFileSync(outputPath,JSON.stringify(result,null,2)+'\n');}
  }

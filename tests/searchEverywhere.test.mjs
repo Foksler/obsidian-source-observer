@@ -7,8 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { searchEverywhere, symbolResults } from '../src/search/searchEverywhere.ts';
-import {DoubleShiftGesture} from '../src/ui/searchMode.ts';
-import {normalizeSearchMode} from '../src/app/SearchPreferences.ts';
+import {DoubleShiftGesture} from '../src/ui/doubleShiftSearch.ts';
 import { searchContent, searchContentFallback } from './helpers/legacySearchEngine.ts';
 
 async function fixture(t) {
@@ -35,11 +34,6 @@ function symbol(root, name, kind, line = 0) {
 		range: { start: { line, character: 0 }, end: { line, character: 10 } },
 		selectionRange: { start: { line, character: 6 }, end: { line, character: 10 } } };
 }
-
-test('settings migration keeps VS Code as default and rejects unknown mode values', () => {
-	for (const value of [undefined, null, '', 'vscode', 'other', {}, 1]) assert.equal(normalizeSearchMode(value), 'vscode');
-	assert.equal(normalizeSearchMode('phpstorm'), 'phpstorm');
-});
 
 test('double Shift requires two plain taps and resets after typing or a modified shortcut', () => {
 	const gesture = new DoubleShiftGesture();

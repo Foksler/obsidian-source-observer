@@ -24,7 +24,7 @@ The original author's MIT licence and Git history are preserved.
 - **Git tree colours** — modified files appear in amber, added/untracked files in green, deletions/conflicts in red. Files carry a status badge; folders carry a dot when they contain changes, even while collapsed. Decorations refresh automatically without resetting the tree. Nested repositories and worktrees are detected as their parent directories are opened.
 - **Collapsible sections** — Files and Changes panels collapse independently
 - **Search** — search content with regex and filters, or search filenames; worktrees are excluded by default and can be included
-- **Search modes** — keep the VS Code sidebar, or use PhpStorm-style Search Everywhere and Find in Files windows with a source preview
+- **Search windows** — PhpStorm-style Search Everywhere and Find in Files windows with a source preview
 - **Keyboard shortcuts** — record, clear or reset view shortcuts in the plugin settings
 
 ## Usage
@@ -76,36 +76,33 @@ is off by default.
 folder in the tree or opening a source file selects its owning repository, including
 nested repositories and Git worktrees. A non-Git selection hides the section.
 
-Choose **Settings → Source observer → Search mode**:
-
-- **VS Code** (default) keeps sidebar content search and the existing quick-open picker.
-- **PhpStorm** routes quick open and workspace search to a single modal. Press
-  **Shift twice** while Source Observer has focus, select the **Search everywhere**
-  toolbar button, or run the **Search everywhere** command. **All** searches files,
-  PHP and Go symbols, the plugin's navigation actions and every text occurrence. Named
-  results and text matches share a compact list above a read-only source preview.
-  **Search filters** (or **F6**) reveals the folder scope and search options. **Search in**
-  selects all open folders or a specific folder; choosing a result switches to its
-  folder before opening the file. Overlapping folders do not duplicate matches.
-  Text totals cover the entire search, with **Load more** exposing results beyond
-  the first page. An empty **All** query shows
-  files opened during this view session. **Files**, **Classes**, **Symbols**,
-  **Actions** and **Text** narrow the search. **Tab / Shift+Tab** changes category,
-  **↑↓** or a single click previews a result; **Enter** or a double-click opens it.
-  **Esc** closes the window. The window has no close button.
-  **Ctrl+↑ / Ctrl+↓** jumps to the first or last result.
-  **Alt+↓ / Alt+↑** jumps to text or named results. The query, filters and
-  folder scope are retained when you reopen the window during this view session.
-  **Cmd/Ctrl+P** opens **Files**. **Cmd/Ctrl+Shift+F** opens a separate **Find in files** window.
-  Text supports match case, whole words, regex and include/exclude globs;
-  file lookup supports fuzzy names, CamelCase abbreviations and path filters.
-  The modal's worktree toggle applies to files and text for that window; PHP
-  indexing follows the plugin's **Include worktrees** setting. **Classes** and
-  **Symbols** require PHP language navigation. Document symbols continue using
-  the current-file picker. Results come from the selected folders and local PHP
-  server; the plugin makes no network requests for search. This implements the
-  source-navigation parts of Search Everywhere, without PhpStorm's Git,
-  calculator, global IDE settings or plugin-management providers.
+**Search everywhere** handles quick open and workspace search in a single modal. Press
+**Shift twice** while Source Observer has focus, select the **Search everywhere**
+toolbar button, or run the **Search everywhere** command. **All** searches files,
+PHP and Go symbols, the plugin's navigation actions and every text occurrence. Named
+results and text matches share a compact list above a read-only source preview.
+**Search filters** (or **F6**) reveals the folder scope and search options. **Search in**
+selects all open folders or a specific folder; choosing a result switches to its
+folder before opening the file. Overlapping folders do not duplicate matches.
+Text totals cover the entire search, with **Load more** exposing results beyond
+the first page. An empty **All** query shows
+files opened during this view session. **Files**, **Classes**, **Symbols**,
+**Actions** and **Text** narrow the search. **Tab / Shift+Tab** changes category,
+**↑↓** or a single click previews a result; **Enter** or a double-click opens it.
+**Esc** closes the window. The window has no close button.
+**Ctrl+↑ / Ctrl+↓** jumps to the first or last result.
+**Alt+↓ / Alt+↑** jumps to text or named results. The query, filters and
+folder scope are retained when you reopen the window during this view session.
+**Cmd/Ctrl+P** opens **Files**. **Cmd/Ctrl+Shift+F** opens a separate **Find in files** window.
+Text supports match case, whole words, regex and include/exclude globs;
+file lookup supports fuzzy names, CamelCase abbreviations and path filters.
+The modal's worktree toggle applies to files and text for that window; PHP
+indexing follows the plugin's **Include worktrees** setting. **Classes** and
+**Symbols** require PHP language navigation. Document symbols continue using
+the current-file picker. Results come from the selected folders and local PHP
+server; the plugin makes no network requests for search. This implements the
+source-navigation parts of Search Everywhere, without PhpStorm's Git,
+calculator, global IDE settings or plugin-management providers.
 
 **Find in files** searches only the active folder tab. Its area tabs select
 **In Project** (the active folder), **Module** (a Composer project inside it),
@@ -160,18 +157,17 @@ and moves entries to the system Trash.
 - **Symbols:** Cmd+Alt+O lists the current PHP or Go file's symbols. Cmd+T searches
   workspace symbols across enabled languages, including nested Composer and Go projects.
   These actions are also available in the command palette and toolbar.
-- **Quick open:** in VS Code mode, Cmd+P or Cmd+Shift+O opens a separate file picker for the
-  selected folder, regardless of the current file or language navigation settings.
+- **Quick open:** Cmd+P or Cmd+Shift+O opens **Files** in Search Everywhere,
+  regardless of the current file or language navigation settings.
   On Windows/Linux use Ctrl instead of Cmd. Type a filename, abbreviation or
   path/name terms, use the arrow keys to select a result and Enter to open it;
-  Escape closes the picker. Matching ignores case and tolerates gaps:
+  Escape closes the window. Matching ignores case and tolerates gaps:
   `DashboardController` also finds `DashboardStatsController.php`, and exact
   filename matches rank first. The toolbar and **Quick open file** command open
-  the same picker. These shortcuts apply while Source Observer has focus.
-- **Search:** Cmd+Shift+F searches file contents. The sidebar's **Files** mode
-  and file-tree filter use the same fuzzy filename matching as quick open.
-  Match case, whole word, regular expressions, include/exclude globs, line numbers
-  and clickable matches are available. Content search respects ignore files and
+  the same window. These shortcuts apply while Source Observer has focus.
+- **Search:** Cmd+Shift+F opens **Find in files**. The file-tree filter uses the
+  same fuzzy filename matching as quick open. Match case, whole word, regular
+  expressions and include/exclude globs are available. Content search respects ignore files and
   skips dependency/build folders. File search and the file-tree filter share a
   cached filename index, including `vendor` and ignored source files; both skip
   `.git`, `.obsidian` and `node_modules`. The hidden-files and worktrees settings
@@ -182,7 +178,7 @@ and moves entries to the system Trash.
   worktrees** in search or settings to show and index them. This restarts PHP
   indexing. The toggle bypasses parent ignore rules for worktree folders, while
   preserving each worktree’s own ignore files for content search and your search
-  filters in both modes.
+  filters.
 - **Tabs:** source files and diffs have separate closable tabs; switching source
   tabs restores cursor and scroll positions. Long tab rows wrap.
   Arrow keys switch focused tabs.

@@ -42,11 +42,9 @@ await build({
 				'./confirmModal': 'export function confirmAction() { return Promise.resolve(false); } export function chooseDocumentConflict() { return Promise.resolve("cancel"); }',
 				'./nameModal': 'export function promptForName() { return Promise.resolve(false); }',
 				'./codePane': 'export class CodePane {}',
-				'./searchPanel': 'export class SearchPanel {}',
 				'./editorTabs': 'export class EditorTabs {}',
 				'./folderTabs': 'export class FolderTabs {}',
 				'./symbolPicker': 'export class SymbolPicker {}',
-				'./filePicker': 'export class FilePicker {}',
 				'./searchEverywhereModal': 'export class SearchEverywhereModal {}',
 				'../obsidian/index': `
 					export class MarkdownPreview {} export const EXPLORER_VIEW_TYPE='source-observer-explorer';
@@ -111,6 +109,7 @@ function fakeElement() {
 function setupView(activePath, paths = [activePath]) {
 	const harness = {
 		worktreeCalls: [],
+		warmed: [],
 		treeCalls: [],
 		watchRoots: [],
 		gitStarted: [],
@@ -137,7 +136,7 @@ function setupView(activePath, paths = [activePath]) {
 	const view = Object.create(SourceObserverView.prototype);
 	const plugin = {
   observations:new FileObservationRuntime(),
-  search:{invalidate(root){harness.invalidated=root;},warm(){return Promise.resolve();}},
+  search:{invalidate(root){harness.invalidated=root;},warm(root,include){harness.warmed.push([root,include]);return Promise.resolve();}},
   worktrees:{roots:root=>harness.worktrees(root),clear(){}},
   repositories:{
    async resolve(target){const root=await harness.isGitRepo(target)?harness.gitRoots.get(target)??target:null;return root?{state:'ready',context:{root,gitDir:path.join(root,'.git'),commonDir:path.join(root,'.git')}}:{state:'outside'};},
@@ -179,12 +178,6 @@ function setupView(activePath, paths = [activePath]) {
 			this.state.active = structuredClone(tab);
 		},
 	};
-	const searchPanel = {
-		state: { query: '', options: {} }, roots: [],
-		captureState() { return structuredClone(this.state); },
-		restoreState(state) { this.state = state ? structuredClone(state) : { query: '', options: {} }; },
-		setRoot(root) { this.roots.push(root); }, setIncludeWorktrees() {}, setShowHidden() {}, focus() {}, dispose() {},
-	};
 	const fileTree = {
 		async refreshGitStatus() {},
 		async loadPath(root) { return harness.loadTree(root); },
@@ -202,7 +195,6 @@ function setupView(activePath, paths = [activePath]) {
 		diffRequestId: 0,
 		codePane,
 		editorTabs,
-		searchPanel,
 		fileTree,
 		markdownPreview: {
 			shown: [], cleared: 0,
@@ -222,7 +214,6 @@ function setupView(activePath, paths = [activePath]) {
 		changesSearchInput: fakeElement(),
 		changesQuery: '',
 		allChanges: [],
-		filePicker: null,
 		indexedWorktrees: [],
 		treeSearchTimer: null,
 		languageNavigation: null,
@@ -232,7 +223,7 @@ function setupView(activePath, paths = [activePath]) {
 		syncNavigation() {},
 		registerInterval(id) { return id; },
 	});
-	return { view, harness, codePane, editorTabs, searchPanel };
+	return { view, harness, codePane, editorTabs };
 }
 
 test('trash completion cleans active/saved tabs and recent files; delayed refresh does not change a new folder', async () => {
@@ -426,38 +417,35 @@ test('a late result open cannot steal focus after switching folder sessions', as
 	assert.equal(focused, 0);
 });
 
-test('folder switches preserve and restore independent tabs, editor cursor and search state', async () => {
+test('folder switches preserve and restore independent tabs, editor cursor and filters, and warm the filename index', async () => {
 	const a = '/tmp/source-observer-folder-a';
 	const b = '/tmp/source-observer-folder-b';
-	const { view, codePane, editorTabs, searchPanel } = setupView(a, [a, b]);
+	const { view, harness, codePane, editorTabs } = setupView(a, [a, b]);
 	codePane.state = { name: 'A', currentPath: `${a}/src/A.php`, location: { line: 19, column: 8, scrollTop: 413 } };
 	editorTabs.state = {
 		tabs: [{ filePath: `${a}/src/A.php`, kind: 'code' }, { filePath: `${a}/src/A.php`, kind: 'diff' }],
 		active: { filePath: `${a}/src/A.php`, kind: 'code' },
 	};
-	searchPanel.state = { query: 'needle-A', options: { caseSensitive: true } };
 	view.treeSearchInput.value = 'tree-A';
 	view.changesQuery = 'changes-A';
 
 	await view.activateFolder(b);
 	assert.equal(view.repoPath, b);
+	assert.deepEqual(harness.warmed.at(-1), [b, false]);
 	assert.equal(view.folderSessions.get(a).editor.location.line, 19);
 	assert.equal(view.folderSessions.get(a).tabs.active.kind, 'code');
-	assert.equal(view.folderSessions.get(a).search.query, 'needle-A');
 	assert.equal(view.folderSessions.get(a).treeQuery, 'tree-A');
 	assert.equal(view.folderSessions.get(a).changesQuery, 'changes-A');
 
 	codePane.state = { name: 'B', currentPath: `${b}/lib/B.php`, location: { line: 4, column: 2, scrollTop: 91 } };
 	editorTabs.state = { tabs: [{ filePath: `${b}/lib/B.php`, kind: 'code' }], active: { filePath: `${b}/lib/B.php`, kind: 'code' } };
-	searchPanel.state = { query: 'needle-B', options: { wholeWord: true } };
 	view.treeSearchInput.value = 'tree-B';
 	view.changesQuery = 'changes-B';
 
 	await view.activateFolder(a);
 	assert.deepEqual(codePane.state, { name: 'A', currentPath: `${a}/src/A.php`, location: { line: 19, column: 8, scrollTop: 413 } });
 	assert.equal(editorTabs.getActive().filePath, `${a}/src/A.php`);
-	assert.equal(searchPanel.state.query, 'needle-A');
-	assert.equal(searchPanel.roots.at(-1), a);
+	assert.deepEqual(harness.warmed.at(-1), [a, false]);
 	assert.equal(view.treeSearchInput.value, 'tree-A');
 	assert.equal(view.changesQuery, 'changes-A');
 	assert.deepEqual(view.plugin.settings.openedFolderPaths, [a, b]);

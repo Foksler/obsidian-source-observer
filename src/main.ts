@@ -19,7 +19,6 @@ import {
 } from './app/index.ts';
 import {SourceObserverSettingTab} from './obsidian/index.ts';
 import { SourceObserverView, VIEW_TYPE } from './ui/index.ts';
-import { normalizeSearchMode } from './app/index.ts';
 import { normalizeShortcuts } from './app/index.ts';
 import { ExplorerDock, EXPLORER_VIEW_TYPE, SourceExplorerView } from './obsidian/index.ts';
 import { SearchRuntime } from './search/index.ts';
@@ -68,7 +67,7 @@ export default class SourceObserverPlugin extends Plugin {
 			callback: () => { void this.activateView(); },
 		});
 
-		this.addCommand({ id: 'search-in-files', name: 'Search in files', callback: () => { void this.withView((view) => view.focusSearch('content')); } });
+		this.addCommand({ id: 'search-in-files', name: 'Search in files', callback: () => { void this.withView((view) => view.openFindInFiles()); } });
 		this.addCommand({ id: 'quick-open', name: 'Quick open file', callback: () => { void this.withView((view) => view.openFiles()); } });
 		this.addCommand({ id: 'open-folders', name: 'Open folders', callback: () => { void this.withView((view) => { void view.openFolderDialog(); }); } });
 		this.addCommand({ id: 'search-everywhere', name: 'Search everywhere', callback: () => { void this.withView((view) => view.openSearchEverywhere()); } });
@@ -116,7 +115,8 @@ export default class SourceObserverPlugin extends Plugin {
 			DEFAULT_SETTINGS,
 			(await this.loadData()) as Partial<SourceObserverSettings>,
 		);
-		this.settings.searchMode = normalizeSearchMode(this.settings.searchMode);
+		// Older data.json files carry a search mode key the plugin no longer reads.
+		delete (this.settings as { searchMode?: unknown }).searchMode;
 		this.settings.shortcuts = normalizeShortcuts(this.settings.shortcuts);
 		this.settings.replaceFileExplorer = this.settings.replaceFileExplorer === true;
 		this.settings.excludedFiles = normalizeExcludedFiles(this.settings.excludedFiles);

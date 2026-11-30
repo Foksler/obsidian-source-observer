@@ -32,19 +32,8 @@ export class SourceObserverSettingTab extends PluginSettingTab {
 			}));
 
 		new Setting(containerEl)
-			.setName('Search mode')
-			.setDesc('Choose sidebar search or a search everywhere modal. In modal mode, press shift twice while the source view has focus.')
-			.addDropdown((dropdown) => dropdown
-				.addOptions({ vscode: 'VS Code', phpstorm: 'PhpStorm' })
-				.setValue(this.plugin.settings.searchMode)
-				.onChange(async (value) => {
-					this.plugin.settings.searchMode = value === 'phpstorm' ? 'phpstorm' : 'vscode';
-					await this.plugin.saveSettings();
-				}));
-
-		new Setting(containerEl)
 			.setName('Double shift search')
-			.setDesc('Open search everywhere with two shift taps in modal search mode.')
+			.setDesc('Open search everywhere with two shift taps while the source view has focus.')
 			.addToggle((toggle) => toggle.setValue(this.plugin.settings.doubleShiftSearch).onChange(async (value) => {
 				this.plugin.settings.doubleShiftSearch = value; await this.plugin.saveSettings();
 			}));
@@ -95,7 +84,7 @@ export class SourceObserverSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Sidebar font size')
-			.setDesc('Text size of folder tabs, the file tree, changes and sidebar search in px')
+			.setDesc('Text size of folder tabs, the file tree, changes and their filters in px')
 			.addSlider((slider) =>
 				slider
 					.setLimits(10, 20, 1)

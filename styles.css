@@ -473,22 +473,8 @@
 .so-git-collapsed { flex: 0 0 auto; margin-top: auto; }
 .so-git-collapsed > .so-section-body { display: none; }
 .so-section:has(> .so-section-body-hidden) { flex: 0 0 auto; }
-.so-workspace-search { display: flex; flex-direction: column; min-height: 180px; flex: 1.2; border-top: 1px solid var(--background-modifier-border); }
-.so-search-panel { display: flex; flex-direction: column; min-height: 0; height: 100%; gap: 5px; padding: 7px; }
-.so-search-toolbar { display: flex; gap: 4px; flex-wrap: wrap; }
-.so-search-query { min-width: 80px; flex: 1; width: 100%; }
-.so-search-mode { width: 100%; font-size: var(--so-sidebar-font-size, 12px); }
-.so-search-options { display: flex; gap: 5px; flex-wrap: wrap; }
 .so-search-option { display: inline-flex; align-items: center; gap: 3px; font-size: calc(var(--so-sidebar-font-size, 12px) - 1px); }
 .so-search-option input { margin: 0; }
-.so-search-globs { display: flex; flex-direction: column; gap: 4px; }
-.so-search-globs input { width: 100%; font-size: calc(var(--so-sidebar-font-size, 12px) - 1px); }
-.so-search-results { flex: 1; min-height: 0; overflow: auto; }
-.so-search-file { font-size: var(--so-sidebar-font-size, 12px); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 3px; }
-.so-search-match { display: flex; gap: 6px; cursor: pointer; width: 100%; padding: 3px; text-align: left; }
-.so-search-match:hover, .so-search-file-result:hover { background: var(--background-modifier-hover); }
-.so-search-line-number { color: var(--text-muted); min-width: 3ch; text-align: right; }
-.so-search-match-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-monospace); font-size: calc(var(--so-sidebar-font-size, 12px) - 1px); }
 .so-search-status, .so-symbol-detail { color: var(--text-muted); font-size: 11px; padding: 4px; }
 .so-cursor-theme { color: #fcfcfa; --text-normal: #fcfcfa; --text-muted: #b4adb4; --text-faint: #8b888f; --background-modifier-border: #49464c; --background-modifier-hover: #c7c5c11e; --background-modifier-active-hover: #ddaf095f; }
 .so-cursor-theme .so-sidebar, .so-cursor-theme .so-path-bar { background: var(--background-secondary); }
@@ -500,10 +486,7 @@
 .so-root button:focus-visible, .so-root input:focus-visible, .so-root select:focus-visible { outline: 2px solid #e99434fc; outline-offset: 1px; }
 @media (max-width: 750px) { .so-sidebar { width: 205px; min-width: 160px; } .so-tab { max-width: 250px; } }
 
-.so-search-panel button { box-shadow: none; border: 0; background: transparent; color: inherit; border-radius: 3px; height: auto; }
-.so-search-panel .so-search-file { display: block; text-align: left; width: 100%; }
 .so-search-highlight { background: #ddaf095f; color: inherit; }
-.so-search-summary { font-size: calc(var(--so-sidebar-font-size, 12px) - 1px); color: var(--text-muted); }
 /* Keep controls readable when the vault itself uses a light theme. */
 .so-root button.so-search-icon-btn, .so-root button.so-tab-select, .so-root button.so-tab-close { background: transparent; box-shadow: none; border: none; color: var(--text-muted); }
 .so-root button.so-search-icon-btn:hover, .so-root button.so-tab-close:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
@@ -542,18 +525,9 @@
 	word-break: normal;
 }
 
-.so-file-picker .so-file-picker-name { font-weight: 600; }
-.so-file-picker .so-file-picker-path {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	overflow-wrap: anywhere;
-}
-
-/* PhpStorm search uses the vault palette in both light and dark themes. */
-.so-workspace-search[hidden] { display: none; }
 /* Use the vault sidebar surface, even when syntax themes set an editor background. */
 .workspace-split.mod-root .view-content.so-root,
-:is(.so-everywhere-modal, .so-find-modal, .so-regex-help-modal, .so-file-picker, .so-symbol-picker) {
+:is(.so-everywhere-modal, .so-find-modal, .so-regex-help-modal, .so-symbol-picker) {
 	background: var(--background-secondary);
 }
 :is(.so-root, .so-find-preview) :is(.cm-editor, .cm-scroller, .cm-gutters) {

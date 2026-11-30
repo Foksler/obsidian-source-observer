@@ -39,11 +39,11 @@ test('deletion purges inactive folder snapshots and recents without changing ano
  const workspace=new WorkspaceSession(), navigation=new NavigationSession();
  navigation.currentPath='/root/removed/a.ts';navigation.remember({filePath:navigation.currentPath,pos:3,scrollTop:4});
  navigation.fileLocations.set(navigation.currentPath,{filePath:navigation.currentPath,pos:3,scrollTop:4});
- workspace.sessions.set('/root',{editor:navigation.capture(),tabs:{tabs:[{filePath:navigation.currentPath,kind:'code'}],active:{filePath:navigation.currentPath,kind:'code'}},search:{query:'kept'},treeQuery:'a',changesQuery:'b'});
+ workspace.sessions.set('/root',{editor:navigation.capture(),tabs:{tabs:[{filePath:navigation.currentPath,kind:'code'}],active:{filePath:navigation.currentPath,kind:'code'}},treeQuery:'a',changesQuery:'b'});
  workspace.activeFolder='/other';workspace.shown('/root/removed/a.ts');workspace.shown('/other/keep.ts');workspace.previews.add('/root/removed/a.ts');
  workspace.forget(file=>file.startsWith('/root/removed/'));
  const saved=workspace.sessions.get('/root');assert.equal(saved.editor.currentPath,null);assert.deepEqual(saved.editor.history,[]);assert.deepEqual(saved.editor.fileLocations,[]);
- assert.deepEqual(saved.tabs,{tabs:[],active:null});assert.equal(saved.search.query,'kept');assert.equal(workspace.activeFolder,'/other');
+ assert.deepEqual(saved.tabs,{tabs:[],active:null});assert.equal(saved.treeQuery,'a');assert.equal(workspace.activeFolder,'/other');
  assert.deepEqual(workspace.recents,['/other/keep.ts']);assert.equal(workspace.previews.size,0);
 });
 
@@ -55,7 +55,7 @@ test('restoring a navigation session invalidates an earlier traversal ticket',()
 
 function controllerFixture() {
  const workspace=new WorkspaceSession(), calls=[];
- const ports={closed:()=>false,async prepareDocument(){return true;},captureFolder(){return {editor:workspace.navigation.capture(),tabs:workspace.tabs.captureState(),search:{query:'kept'},treeQuery:'',changesQuery:''};},
+ const ports={closed:()=>false,async prepareDocument(){return true;},captureFolder(){return {editor:workspace.navigation.capture(),tabs:workspace.tabs.captureState(),treeQuery:'',changesQuery:''};},
   restoreEditor(session){workspace.navigation.restore(session);return true;},beforeChange(){calls.push('before');},presentFolder(dir){calls.push(`present:${dir}`);},presentFolders(){},async persistFolders(){},
   async loadTree(){},async worktrees(){return [];},applyWorktrees(){},treeQuery(){return "";},async filterTree(){},async refreshGit(){},watch(){calls.push('watch');},async showActive(){calls.push('content');},poll(enabled){calls.push(`poll:${enabled}`);}};
  return {workspace,ports,calls,controller:new WorkspaceController(workspace,ports)};

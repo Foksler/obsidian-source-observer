@@ -7,7 +7,7 @@ module.exports = async function run(app, configPath, outputPath) {
  const settingsPath = path.join(app.vault.adapter.getBasePath(), app.vault.configDir, 'plugins/source-observer/data.json');
  const bytes = fs.readFileSync(settingsPath), settings = JSON.parse(JSON.stringify(plugin.settings));
  const original = { folder: view.repoPath, folders: [...view.folderPaths], sessions: new Map(view.folderSessions),
-  editor: view.codePane.captureSession(), tabs: view.editorTabs.captureState(), search: view.searchPanel.captureState(),
+  editor: view.codePane.captureSession(), tabs: view.editorTabs.captureState(),
   treeQuery: view.treeSearchInput.value, changesQuery: view.changesQuery, previews: new Set(view.previewFiles), recent: [...view.recentFiles] };
  const root = fs.mkdtempSync('/private/tmp/source-observer-perf-'), target = path.join(root, 'sample.ts');
  const initial = Array.from({ length: 500 }, (_, i) => `export const item${i} = ${i};`).join('\n') + '\n';
@@ -38,7 +38,7 @@ module.exports = async function run(app, configPath, outputPath) {
   result.watchersPerSample = watchers;
  } finally {
   await view.activateFolder(''); plugin.settings = settings; view.folderPaths = original.folders; view.folderSessions = original.sessions;
-  if (original.folder) view.folderSessions.set(original.folder, { editor: original.editor, tabs: original.tabs, search: original.search, treeQuery: original.treeQuery, changesQuery: original.changesQuery });
+  if (original.folder) view.folderSessions.set(original.folder, { editor: original.editor, tabs: original.tabs, treeQuery: original.treeQuery, changesQuery: original.changesQuery });
   view.previewFiles = original.previews; await view.activateFolder(original.folder); view.recentFiles = original.recent;
   plugin.settings = settings; fs.writeFileSync(settingsPath, bytes);
   result.settingsRestored = fs.readFileSync(settingsPath).equals(bytes);
