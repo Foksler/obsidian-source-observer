@@ -27,6 +27,7 @@ export interface SourceObserverSettings {
 	goLsp: boolean;
 	goPath: string;
 	goplsPath: string;
+	ripgrepPath: string;
 }
 
 export const DEFAULT_SETTINGS: SourceObserverSettings = {
@@ -51,4 +52,5 @@ export const DEFAULT_SETTINGS: SourceObserverSettings = {
 	goLsp: false,
 	goPath: '',
 	goplsPath: '',
+	ripgrepPath: '',
 };

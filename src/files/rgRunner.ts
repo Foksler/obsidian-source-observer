@@ -6,39 +6,92 @@ import * as path from 'path';
 
 export interface RgOutput { text: string; truncated: boolean; }
 
-let rgExecutablePromise: Promise<string | null> | null = null;
+/** Which ripgrep the searches use; `configuredError` explains why a configured path was skipped. */
+export interface RipgrepResolution {
+	executable: string | null;
+	source: 'configured' | 'auto' | null;
+	configuredPath: string;
+	configuredError?: string;
+}
 
-export function resolveRgExecutable(): Promise<string | null> {
-	if (!rgExecutablePromise) {
-		rgExecutablePromise = (async () => {
-			const home = os.homedir();
-			const candidates = [
-				...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, 'rg')),
-				'/opt/homebrew/bin/rg',
-				'/usr/local/bin/rg',
-				'/usr/bin/rg',
-				'/opt/local/bin/rg',
-				'/Applications/Cursor.app/Contents/Resources/app/node_modules/@vscode/ripgrep/bin/rg',
-				'/Applications/Cursor - Insiders.app/Contents/Resources/app/node_modules/@vscode/ripgrep/bin/rg',
-				'/Applications/Visual Studio Code.app/Contents/Resources/app/node_modules/@vscode/ripgrep/bin/rg',
-				'/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/node_modules/@vscode/ripgrep/bin/rg',
-				path.join(home, 'Applications/Cursor.app/Contents/Resources/app/node_modules/@vscode/ripgrep/bin/rg'),
-				path.join(home, 'Applications/Cursor - Insiders.app/Contents/Resources/app/node_modules/@vscode/ripgrep/bin/rg'),
-				path.join(home, 'Applications/Visual Studio Code.app/Contents/Resources/app/node_modules/@vscode/ripgrep/bin/rg'),
-				path.join(home, 'Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/node_modules/@vscode/ripgrep/bin/rg'),
-				path.join(home, '.local/bin/rg'),
-				path.join(home, '.cargo/bin/rg'),
-			];
-			for (const candidate of [...new Set(candidates)]) {
-				try {
-					await fsp.access(candidate, fsConstants.X_OK);
-					return candidate;
-				} catch { /* Try the next conventional location. */ }
-			}
-			return null;
-		})();
+// A missing ripgrep or configured path is looked up again later, so installing it needs no Obsidian restart.
+const MISSING_RECHECK_MS = 30_000;
+let configuredPath = '';
+let cached: { value: RipgrepResolution; at: number; promise: Promise<RipgrepResolution> } | null = null;
+let pending: Promise<RipgrepResolution> | null = null;
+
+function expandHome(value: string): string {
+	if (value === '~') return os.homedir();
+	return value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value;
+}
+
+/** Set the user's ripgrep path; empty means auto-detect. Takes effect on the next search. */
+export function configureRipgrep(executablePath: string): void {
+	const next = expandHome(executablePath.trim());
+	if (next === configuredPath) return;
+	configuredPath = next;
+	cached = null;
+	pending = null;
+}
+
+/** Conventional ripgrep locations, in lookup order, after the directories on PATH. */
+export function ripgrepCandidates(home = os.homedir(), platform: string = process.platform, arch: string = process.arch,
+	envPath = process.env.PATH ?? ''): string[] {
+	const binary = platform === 'win32' ? 'rg.exe' : 'rg';
+	const editorRipgrep = (app: string) => {
+		const modules = `${app}/Contents/Resources/app/node_modules`;
+		return [`${modules}/@cursor/ripgrep-${platform}-${arch}/bin/${binary}`, `${modules}/@vscode/ripgrep/bin/${binary}`];
+	};
+	const apps = ['Cursor', 'Cursor - Insiders', 'Visual Studio Code', 'Visual Studio Code - Insiders'];
+	return [...new Set([
+		...envPath.split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, binary)),
+		'/opt/homebrew/bin/rg',
+		'/usr/local/bin/rg',
+		'/usr/bin/rg',
+		'/opt/local/bin/rg',
+		path.join(home, '.local/bin/rg'),
+		path.join(home, '.cargo/bin/rg'),
+		...apps.flatMap((app) => editorRipgrep(`/Applications/${app}.app`)),
+		...apps.flatMap((app) => editorRipgrep(path.join(home, 'Applications', `${app}.app`))),
+	])];
+}
+
+async function executableFile(candidate: string): Promise<boolean> {
+	try {
+		await fsp.access(candidate, fsConstants.X_OK);
+		return (await fsp.stat(candidate)).isFile();
+	} catch { return false; }
+}
+
+async function lookupRipgrep(requested: string): Promise<RipgrepResolution> {
+	let configuredError: string | undefined;
+	if (requested) {
+		if (await executableFile(requested)) return { executable: requested, source: 'configured', configuredPath: requested };
+		configuredError = 'not an executable file';
 	}
-	return rgExecutablePromise;
+	for (const candidate of ripgrepCandidates()) {
+		if (await executableFile(candidate)) return { executable: candidate, source: 'auto', configuredPath: requested, configuredError };
+	}
+	return { executable: null, source: null, configuredPath: requested, configuredError };
+}
+
+/** Resolve the configured ripgrep first, then the conventional locations. */
+export function resolveRipgrep(): Promise<RipgrepResolution> {
+	const settled = cached && cached.value.executable && !cached.value.configuredError;
+	if (cached && (settled || Date.now() - cached.at < MISSING_RECHECK_MS)) return cached.promise;
+	if (!pending) {
+		const lookup = lookupRipgrep(configuredPath).then((value) => {
+			// A path changed during the lookup must not be overwritten by the stale result.
+			if (pending === lookup) { cached = { value, at: Date.now(), promise: lookup }; pending = null; }
+			return value;
+		});
+		pending = lookup;
+	}
+	return pending;
+}
+
+export async function resolveRgExecutable(): Promise<string | null> {
+	return (await resolveRipgrep()).executable;
 }
 
 export async function runRipgrep(args: string[], signal: AbortSignal, maxBytes = 8 * 1024 * 1024, cwd?: string): Promise<RgOutput> {

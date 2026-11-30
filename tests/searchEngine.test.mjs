@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { searchContent, searchContentFallback, listFiles, listFilesDetailed, resolveRgExecutable } from './helpers/legacySearchEngine.ts';
+import { resolveRipgrep } from '../src/files/rgRunner.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -49,7 +50,9 @@ test('content result limit is capped within a single grouped file and marks trun
 });
 
 test('ripgrep executable discovery is cached for GUI environments with a limited PATH', async () => {
-	assert.equal(resolveRgExecutable(), resolveRgExecutable());
+	assert.equal(resolveRipgrep(), resolveRipgrep(), 'concurrent lookups share one discovery');
+	const found = await resolveRipgrep();
+	if (found.executable) assert.equal(await resolveRipgrep(), found, 'a found executable stays cached');
 	const executable = await resolveRgExecutable();
 	if (executable) assert.equal(path.basename(executable), 'rg');
 });

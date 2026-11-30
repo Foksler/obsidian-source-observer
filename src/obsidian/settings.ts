@@ -4,7 +4,15 @@ import type {SourceObserverSettings,SyntaxTheme} from '../app/index.ts';
 interface SettingsHost extends Plugin { settings: SourceObserverSettings; saveSettings(): Promise<void> };
 import { detectIntelephense, detectNode } from '../desktop/index.ts';
 import { detectGo, detectGopls } from '../desktop/index.ts';
-import { normalizeExcludedFiles } from '../files/index.ts';
+import { normalizeExcludedFiles, resolveRipgrep, type RipgrepResolution } from '../files/index.ts';
+
+function ripgrepDescription(found: RipgrepResolution): string {
+	const skipped = found.configuredError ? `${found.configuredPath} is ${found.configuredError}. ` : '';
+	if (!found.executable) {
+		return `${skipped}Ripgrep was not found, so text search uses a much slower built-in scan. Install it with brew install ripgrep or enter its path.`;
+	}
+	return `${skipped}Using ${found.executable}${found.source === 'auto' ? ' (auto-detected)' : ''}. Leave empty to auto-detect.`;
+}
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, shortcutFromEvent, shortcutLabel, sameShortcut, type ShortcutAction } from '../app/index.ts';
 
 /** Obsidian settings tab for configuring font size and hidden-file visibility. */
@@ -179,6 +187,26 @@ export class SourceObserverSettingTab extends PluginSettingTab {
 		text('Go path', 'Path to the go executable. Leave empty to auto-detect.', detectGo() || 'not found', 'goPath');
 		text('Gopls path', 'Path to gopls. Install with go install golang.org/x/tools/gopls@latest, then leave empty to auto-detect.',
 			detectGopls() || 'not found', 'goplsPath');
+
+		new Setting(containerEl).setName('Search').setHeading();
+		let ripgrepCheck = 0;
+		const ripgrep = new Setting(containerEl).setName('Ripgrep path');
+		const showRipgrep = () => {
+			const check = ++ripgrepCheck;
+			ripgrep.setDesc('Path to the rg executable used by search. Checking…');
+			void resolveRipgrep().then((found) => { if (check === ripgrepCheck) ripgrep.setDesc(ripgrepDescription(found)); });
+		};
+		ripgrep.addText((input) =>
+			input
+				.setPlaceholder('Auto-detect')
+				.setValue(this.plugin.settings.ripgrepPath)
+				.onChange(async (value) => {
+					this.plugin.settings.ripgrepPath = value.trim();
+					await this.plugin.saveSettings();
+					showRipgrep();
+				}),
+		);
+		showRipgrep();
 
 		new Setting(containerEl).setName('Files').setHeading();
 

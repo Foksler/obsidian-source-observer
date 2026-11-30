@@ -22,7 +22,7 @@ import { SourceObserverView, VIEW_TYPE } from './ui/index.ts';
 import { normalizeShortcuts } from './app/index.ts';
 import { ExplorerDock, EXPLORER_VIEW_TYPE, SourceExplorerView } from './obsidian/index.ts';
 import { SearchRuntime } from './search/index.ts';
-import { normalizeExcludedFiles, setExcludedFiles } from './files/index.ts';
+import { configureRipgrep, normalizeExcludedFiles, setExcludedFiles } from './files/index.ts';
 
 export default class SourceObserverPlugin extends Plugin {
 	settings!: SourceObserverSettings;
@@ -120,11 +120,14 @@ export default class SourceObserverPlugin extends Plugin {
 		this.settings.shortcuts = normalizeShortcuts(this.settings.shortcuts);
 		this.settings.replaceFileExplorer = this.settings.replaceFileExplorer === true;
 		this.settings.excludedFiles = normalizeExcludedFiles(this.settings.excludedFiles);
+		this.settings.ripgrepPath = typeof this.settings.ripgrepPath === 'string' ? this.settings.ripgrepPath.trim() : '';
+		configureRipgrep(this.settings.ripgrepPath);
 		setExcludedFiles(this.settings.excludedFiles);
  this.search.setExcludedFiles(this.settings.excludedFiles);
 	}
 
 	async saveSettings() {
+		configureRipgrep(this.settings.ripgrepPath);
 		// Cached filename indexes were built with the previous exclusions.
 		setExcludedFiles(this.settings.excludedFiles);
  this.search.setExcludedFiles(this.settings.excludedFiles);

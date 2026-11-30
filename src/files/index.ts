@@ -7,7 +7,8 @@ export {DEFAULT_EXCLUDED_FILES, activeExclusionPolicy, createExclusionPolicy, is
 export type {ExclusionPolicy} from './fileExclusions.ts';
 export {collectFilePaths, inventoryFilePaths} from './fileInventory.ts';
 export {isPhpFile} from './phpFiles.ts';
-export {runRipgrep, streamRipgrep} from './rgRunner.ts';
+export {configureRipgrep, resolveRipgrep, runRipgrep, streamRipgrep} from './rgRunner.ts';
+export type {RipgrepResolution} from './rgRunner.ts';
 export {globToRegExp, splitGlobs} from './searchGlobs.ts';
 export {containsFile, searchRoots} from './searchRoots.ts';
 export {lineBreakFor, readDocumentText, sourceDocumentIO} from './sourceFile.ts';
