@@ -7,26 +7,42 @@ import { pythonLanguage } from '@codemirror/lang-python';
 import { rustLanguage } from '@codemirror/lang-rust';
 import { cssLanguage } from '@codemirror/lang-css';
 import { htmlLanguage } from '@codemirror/lang-html';
+import { goLanguage } from '@codemirror/lang-go';
+import { markdownLanguage } from '@codemirror/lang-markdown';
+import type { Language } from '@codemirror/language';
+import { yamlWithKeyHighlighting } from './yamlSyntax.ts';
+import { isStreamSyntax, streamLineTokens, syntaxForFile, type StreamSyntaxId, type SyntaxId } from './syntaxLanguages.ts';
 import { searchHighlightRanges } from './searchEverywhereResults.ts';
 import type { SearchMatch, SearchOptions } from '../search/index.ts';
 
 const phpSnippet = phpLanguage.configure({ top: 'Program' });
-const languages = {
-	php: phpSnippet, js: javascriptLanguage, mjs: javascriptLanguage, cjs: javascriptLanguage,
-	ts: typescriptLanguage, jsx: jsxLanguage, tsx: tsxLanguage, json: jsonLanguage,
-	jsonc: jsonLanguage, py: pythonLanguage, rs: rustLanguage, css: cssLanguage,
-	html: htmlLanguage, htm: htmlLanguage,
+const LEZER_SNIPPETS: Record<Exclude<SyntaxId, StreamSyntaxId>, Language> = {
+	php: phpSnippet, go: goLanguage, javascript: javascriptLanguage, jsx: jsxLanguage,
+	typescript: typescriptLanguage, tsx: tsxLanguage, python: pythonLanguage, rust: rustLanguage,
+	css: cssLanguage, html: htmlLanguage, json: jsonLanguage, markdown: markdownLanguage,
+	yaml: yamlWithKeyHighlighting().language,
 };
+
+/** A result line has no file content, so only the path selects its syntax. */
+function snippetSyntax(text: string, file: string): SyntaxRange[] {
+	const syntax: SyntaxRange[] = [];
+	const id = syntaxForFile(file);
+	if (!id) return syntax;
+	if (isStreamSyntax(id)) {
+		for (const { from, to, tags } of streamLineTokens(id, text)) {
+			const className = classHighlighter.style(tags);
+			if (className) syntax.push({ from, to, className });
+		}
+	} else highlightTree(LEZER_SNIPPETS[id].parser.parse(text), classHighlighter,
+		(from, to, className) => syntax.push({ from, to, className }));
+	return syntax;
+}
 interface SyntaxRange { from: number; to: number; className: string }
 export interface FindSnippetPart { text: string; className: string; matched: boolean }
 
 /** Merge syntax and query ranges before rendering, including queries spanning tokens. */
 export function findSnippetParts(text: string, file: string, query: string, options: Omit<SearchOptions, 'query'>): FindSnippetPart[] {
-	const syntax: SyntaxRange[] = [];
-	const extension = path.extname(file).slice(1).toLowerCase() as keyof typeof languages;
-	const language = languages[extension];
-	if (language) highlightTree(language.parser.parse(text), classHighlighter,
-		(from, to, className) => syntax.push({ from, to, className }));
+	const syntax = snippetSyntax(text, file);
 	const matches = searchHighlightRanges(text, query, options);
 	const boundaries = [...new Set([0, text.length, ...syntax.flatMap(({ from, to }) => [from, to]), ...matches.flatMap(({ from, to }) => [from, to])])].sort((a, b) => a - b);
 	const parts: FindSnippetPart[] = [];

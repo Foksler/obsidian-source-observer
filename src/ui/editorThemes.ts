@@ -46,7 +46,7 @@ const monokaiTheme = EditorView.theme({
 
 export const cursorMonokaiExtensions = [syntaxHighlighting(monokaiHighlight), monokaiTheme];
 
-const obsidianHighlight = HighlightStyle.define([
+export const obsidianHighlight = HighlightStyle.define([
 	{ tag: t.keyword, color: 'var(--code-keyword)' },
 	{ tag: [t.name, t.deleted, t.character, t.macroName], color: 'var(--code-normal)' },
 	{ tag: [t.propertyName, t.labelName], color: 'var(--code-property)' },
@@ -93,7 +93,7 @@ export const obsidianTheme = EditorView.theme({
 	'&.cm-focused .cm-selectionBackground': { background: 'var(--text-selection)' },
 });
 
-const darkPlusHighlight = HighlightStyle.define([
+export const darkPlusHighlight = HighlightStyle.define([
 	{ tag: [t.keyword, t.modifier, t.operatorKeyword], color: '#569CD6' },
 	{ tag: [t.controlKeyword, t.moduleKeyword], color: '#C586C0' },
 	{ tag: [t.name, t.variableName, t.character], color: '#9CDCFE' },

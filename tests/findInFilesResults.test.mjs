@@ -64,3 +64,17 @@ test('preview header separates basename from root-relative directory; result loc
 	assert.deepEqual(row.children.map(child => child.text), ['predictions/…/', 'AuthController.php', '17']);
 	assert.equal(row.attrs.title, `${match.filePath}:17:7`);
 });
+
+test('config snippets color comments, keys and values by file name without file content', () => {
+	const value = findSnippetParts('API_URL=https://example.test', '/project/.env.local', 'example', {});
+	assert.ok(value.some(part => part.text === 'API_URL' && part.className.includes('tok-propertyName')));
+	assert.deepEqual(value.filter(part => part.className.includes('tok-string')).map(part => part.text).join(''), 'https://example.test');
+	assert.equal(value.filter(part => part.matched).map(part => part.text).join(''), 'example');
+	const comment = findSnippetParts('# shared editor', '/home/.config/git/config', 'editor', {});
+	assert.ok(comment.some(part => part.className.includes('tok-comment')));
+	const yaml = findSnippetParts('image: "redis:7"', '/chart/values.yaml', 'redis', {});
+	assert.ok(yaml.some(part => part.text === 'image' && part.className.includes('tok-propertyName')));
+	assert.ok(yaml.some(part => part.matched && part.className.includes('tok-string')));
+	const unknown = findSnippetParts('#!/usr/bin/env python3', '/hooks/pre-push', 'python', {});
+	assert.ok(unknown.every(part => part.className === ''), 'shebang needs the first line of the file');
+});

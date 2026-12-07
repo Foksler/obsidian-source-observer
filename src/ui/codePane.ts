@@ -1,6 +1,5 @@
 import { NavigationSession, type CodePaneSession, type CodePaneSessionLocation } from '../workspace/index.ts';
-import * as path from 'path';
-import { Compartment, EditorState, Prec } from '@codemirror/state';
+import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view';
 import { bracketMatching } from '@codemirror/language';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -17,8 +16,8 @@ import { css } from '@codemirror/lang-css';
 import { html } from '@codemirror/lang-html';
 import { json } from '@codemirror/lang-json';
 import { markdown } from '@codemirror/lang-markdown';
-import { isPhpFile } from '../files/index.ts';
 import { yamlWithKeyHighlighting } from './yamlSyntax.ts';
+import { isStreamSyntax, streamLanguageSupport, syntaxForFile, type StreamSyntaxId, type SyntaxId } from './syntaxLanguages.ts';
 import { normalizeShortcuts, type SearchShortcuts } from '../app/index.ts';
 import { containsFile } from '../files/index.ts';
 import { lineBreakFor, sourceDocumentIO, type SourceText } from '../files/index.ts';
@@ -33,32 +32,26 @@ export interface SaveHandlers {
 	failed(filePath: string, error: unknown): void;
 }
 
-const EXT_LANG: Record<string, () => ReturnType<typeof javascript>> = {
-	go:   () => go(),
-	js:   () => javascript(),
-	jsx:  () => javascript({ jsx: true }),
-	ts:   () => javascript({ typescript: true }),
-	tsx:  () => javascript({ jsx: true, typescript: true }),
-	mjs:  () => javascript(),
-	cjs:  () => javascript(),
-	py:   () => python(),
-	rs:   () => rust(),
-	css:  () => css(),
-	html: () => html(),
-	htm:  () => html(),
-	json: () => json(),
-	jsonc:() => json(),
-	md:   () => markdown(),
-	mdx:  () => markdown(),
-	yml:  () => yamlWithKeyHighlighting(),
-	yaml: () => yamlWithKeyHighlighting(),
-	php:  () => phpWithSemanticHighlighting(),
+const LEZER_LANGUAGES: Record<Exclude<SyntaxId, StreamSyntaxId>, () => Extension> = {
+	php:        () => phpWithSemanticHighlighting(),
+	go:         () => go(),
+	javascript: () => javascript(),
+	jsx:        () => javascript({ jsx: true }),
+	typescript: () => javascript({ typescript: true }),
+	tsx:        () => javascript({ jsx: true, typescript: true }),
+	python:     () => python(),
+	rust:       () => rust(),
+	css:        () => css(),
+	html:       () => html(),
+	json:       () => json(),
+	markdown:   () => markdown(),
+	yaml:       () => yamlWithKeyHighlighting(),
 };
 
-function languageForPath(filePath: string) {
-	if (isPhpFile(filePath)) return phpWithSemanticHighlighting();
-	const ext = path.extname(filePath).slice(1).toLowerCase();
-	return EXT_LANG[ext]?.() ?? [];
+function languageForFile(filePath: string, content: string | null): Extension {
+	const id = syntaxForFile(filePath, content ?? undefined);
+	if (!id) return [];
+	return isStreamSyntax(id) ? streamLanguageSupport(id) : LEZER_LANGUAGES[id]();
 }
 
 function fontTheme(fontSize: number, fontFamily: string, ligatures: boolean) {
@@ -332,7 +325,7 @@ export class CodePane {
 				bracketMatching(),
 				obsidianTheme,
 				Prec.highest(this.theme.of(syntaxTheme(this.themeName))),
-				languageForPath(filePath),
+				languageForFile(filePath, file ? content : null),
 				Prec.highest(this.font.of(fontTheme(this.fontSize, this.fontFamily, this.fontLigatures))),
 				search(),
 				this.shortcuts.of(keymap.of(this.editorBindings())),
