@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { realpathSync } from 'fs';
-import { createExcludedFileMatcher } from './fileExclusions.ts';
+import { excludeWorktreeArgs } from './searchGlobs.ts';
+import { createExclusionPolicy, type ExclusionPolicy } from './fileExclusions.ts';
 
 export interface PathIdentity { readonly display: string; readonly canonical: string }
 export function pathIdentity(target: string): PathIdentity {
@@ -30,7 +31,7 @@ export type FileProfile = keyof typeof FILE_POLICY_PROFILES;
 export interface FileScopeOptions {
 	showHidden: boolean;
 	includeWorktrees: boolean;
-	excludedFiles: readonly string[];
+	excludedFiles: readonly string[] | ExclusionPolicy;
 	worktreeRoots: readonly string[];
 	revision?: number;
 }
@@ -39,15 +40,18 @@ export interface FileScopeOptions {
 export class FileScope {
 	readonly root: PathIdentity;
 	readonly revision: number;
-	private options: FileScopeOptions;
-	private excluded: (relative: string) => boolean;
-	private worktrees: string[];
+	private showHidden: boolean;
+	private includeWorktrees: boolean;
+	private excluded: ExclusionPolicy;
+	readonly worktrees: readonly string[];
 	constructor(root: string, options: FileScopeOptions) {
 		this.root = Object.freeze(pathIdentity(root)); this.revision = options.revision ?? 0;
-		this.options = { ...options, excludedFiles: [...options.excludedFiles], worktreeRoots: [...options.worktreeRoots] };
-		this.excluded = createExcludedFileMatcher(this.options.excludedFiles);
-		this.worktrees = options.worktreeRoots.map(tree => path.relative(this.root.canonical, pathIdentity(tree).canonical).split(path.sep).join('/'))
-			.filter(relative => relative && relative !== '..' && !relative.startsWith('../') && !path.isAbsolute(relative));
+		this.showHidden = options.showHidden;
+		this.includeWorktrees = options.includeWorktrees;
+		const rules = options.excludedFiles;
+		this.excluded = 'matches' in rules ? rules : createExclusionPolicy(rules);
+		this.worktrees = Object.freeze(options.worktreeRoots.map(tree => path.relative(this.root.canonical, pathIdentity(tree).canonical).split(path.sep).join('/'))
+			.filter(relative => relative && relative !== '..' && !relative.startsWith('../') && !path.isAbsolute(relative)));
 	}
 	allows(profile: FileProfile, relative: string, isSymlink = false): boolean {
 		relative = path.posix.normalize(relative.split(path.sep).join('/'));
@@ -55,12 +59,27 @@ export class FileScope {
 		const parts = relative.split('/').filter(Boolean), policy = FILE_POLICY_PROFILES[profile];
 		if (relative === '..' || relative.startsWith('../') || path.isAbsolute(relative)) return false;
 		if (isSymlink && policy.symlinks === 'skip') return false;
-		if (profile !== 'filename' && !this.options.showHidden && parts.some(part => part.startsWith('.'))) return false;
+		if (profile !== 'filename' && !this.showHidden && parts.some(part => part.startsWith('.'))) return false;
 		if (parts.some(part => policy.excludedDirectories.includes(part) || policy.excludedFiles.includes(part))) return false;
-		if (this.excluded(relative)) return false;
-		return this.options.includeWorktrees || !this.isWorktree(relative);
+		if (this.excluded.matches(relative)) return false;
+		return this.includeWorktrees || !this.isWorktree(relative);
 	}
-	get includesWorktrees() { return this.options.includeWorktrees; }
+	/** Append after positive globs so backend filters cannot bypass scope rules. */
+	rgExclusions(profile: 'filename' | 'content'): string[] {
+		const rules = FILE_POLICY_PROFILES[profile];
+		const args: string[] = [];
+		if (profile === 'content' && !this.showHidden) args.push('--glob', '!**/.*', '--glob', '!**/.*/**');
+		for (const dir of rules.excludedDirectories) args.push('--glob', '!**/' + dir, '--glob', '!**/' + dir + '/**');
+		for (const file of rules.excludedFiles) args.push('--glob', '!**/' + file);
+		for (const glob of this.excluded.rgGlobs) args.push('--glob', glob);
+		if (!this.includeWorktrees) {
+			for (const dir of CONVENTIONAL_WORKTREE_PATHS) args.push('--glob', '!**/' + dir, '--glob', '!**/' + dir + '/**');
+			for (const tree of this.worktrees) args.push(...excludeWorktreeArgs(tree));
+		}
+		return args;
+	}
+
+	get includesWorktrees() { return this.includeWorktrees; }
 	isWorktree(relative: string): boolean {
 		const parts = relative.split('/');
 		return parts.some((part, index) => part === 'worktrees' || part === '.worktrees' || (part === '.claude' && parts[index + 1] === 'worktrees'))

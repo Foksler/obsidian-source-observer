@@ -200,3 +200,44 @@ test('Include worktrees bypasses ignored ancestors but keeps worktree-local igno
 	const scopedWorktree = await searchContent(root, { query: 'parent-rule-token', includeWorktrees: true, includeGlob: '.claude/worktrees/**', excludeGlob: '**/local-ignore.txt' }, new AbortController().signal);
 	assert.deepEqual(scopedWorktree.map((group) => path.relative(root, group.filePath)), ['.claude/worktrees/predictions-master/included.txt']);
 });
+
+test('grouped search stops only after an extra occurrence and preserves literal UTF-16 columns', async t => {
+	const root = await fixture(t);
+	await writeFile(path.join(root, 'sample.txt'), '😀 [a+b] [a+b] aab');
+	for (const search of [searchContent, searchContentFallback]) {
+		const run = limit => search(root, { query: '[a+b]', limit }, new AbortController().signal);
+		const exact = await run(2);
+		assert.deepEqual(exact[0].matches.map(hit => hit.column), [4, 10]);
+		assert.equal(exact.truncated, false);
+		assert.equal(exact.totalKind, 'exact');
+		const capped = await run(1);
+		assert.deepEqual(capped[0].matches, exact[0].matches.slice(0, 1));
+		assert.equal(capped.truncated, true);
+		assert.equal(capped.totalKind, 'unknown');
+	}
+});
+
+test('zero-width fallback matches advance and explicit extra scans stay within the folder', async t => {
+	const root = await fixture(t);
+	await writeFile(path.join(root, 'sample.txt'), 'a b c');
+	const outside = await fixture(t);
+	await writeFile(path.join(outside, 'outside.txt'), 'a b c');
+	const signal = new AbortController().signal;
+	const hits = await searchContentFallback(root, { query: '(?=[abc])', regex: true }, signal);
+	assert.deepEqual(hits[0].matches.map(hit => hit.column), [1, 3, 5]);
+	for (const search of [searchContent, searchContentFallback]) {
+		const found = await search(root, { query: 'a b c', includeWorktrees: true }, signal, { worktreeRoots: [outside, root] });
+		assert.deepEqual(found.map(hit => hit.filePath), [path.join(root, 'sample.txt')]);
+	}
+});
+
+test('grouped ripgrep results are limited by matches even above 8 MiB of JSON output', async t => {
+	if (!await resolveRgExecutable()) return t.skip('requires ripgrep');
+	const root = await fixture(t);
+	const line = 'needle' + 'x'.repeat(9994);
+	await writeFile(path.join(root, 'long.txt'), (line + '\n').repeat(1000));
+	const groups = await searchContent(root, { query: 'needle', limit: 1000 }, new AbortController().signal);
+	assert.equal(groups.totalKind, 'exact');
+	assert.equal(groups[0].matches.length, 1000);
+	assert.equal(groups[0].matches.at(-1).text, line);
+});

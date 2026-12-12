@@ -1,3 +1,4 @@
+import { waitForShared } from './waitForShared.ts';
 import { createFilePathIndex, type FilePathSearchOptions, type FilePathSearchResult } from './filePathIndex.ts';
 import { createExclusionPolicy, type ExclusionPolicy } from '../files/index.ts';
 import { searchContent, type SearchMatch, type SearchOptions } from './searchEngine.ts';
@@ -31,13 +32,9 @@ export class SearchSession {
 	async worktreeRoots(): Promise<string[]> {
 		this.check();
 		this.roots ??= this.discover(this.root, this.options.includeWorktrees).then(roots => [...roots]);
-		const roots = await new Promise<string[]>((resolve, reject) => {
-			const abort = () => { this.signal.removeEventListener('abort', abort); reject(new Error('Search cancelled')); };
-			this.signal.addEventListener('abort', abort, { once: true });
-			void this.roots!.then(value => { this.signal.removeEventListener('abort', abort); resolve(value); },
-				error => { this.signal.removeEventListener('abort', abort); reject(error instanceof Error ? error : new Error(String(error))); });
-			if (this.signal.aborted) abort();
-		}); this.check(); return [...roots];
+		const roots = await waitForShared(this.roots, this.signal);
+		this.check();
+		return [...roots];
 	}
 	async files(extra: Pick<FilePathSearchOptions, 'matchMode' | 'limit'> = {}): Promise<FilePathSearchResult> {
 		const worktreeRoots = await this.worktreeRoots();
@@ -72,7 +69,9 @@ export class SearchRuntime {
 	private discover: WorktreeProvider;
 	constructor(discover: WorktreeProvider, index = createFilePathIndex()) { this.discover = discover; this.index = index; }
 	setExcludedFiles(globs: readonly string[]) {
-		const policy = createExclusionPolicy(globs);
+		this.setPolicy(createExclusionPolicy(globs));
+	}
+	setPolicy(policy: ExclusionPolicy) {
 		if (policy.key === this.policy.key) return;
 		this.policy = policy; this.revision++;
 		// Entries include the policy key; in-flight requests retain their captured rules.

@@ -1,3 +1,4 @@
+import { waitForShared } from './waitForShared.ts';
 import { activeExclusionPolicy, type ExclusionPolicy } from '../files/index.ts';
 import { realpathSync } from 'fs';
 import * as path from 'path';
@@ -173,19 +174,6 @@ export function createFilePathIndex(inventory = { collect: collectFilePaths, sca
 		if (entry.indexedVersion !== entry.version) return ensureIndexed(entry, worktreeRoots);
 	}
 
-	async function waitForIndex(pending: Promise<void>, signal?: AbortSignal): Promise<void> {
-		if (!signal) return pending;
-		await new Promise<void>((resolve, reject) => {
-			const abort = () => { signal.removeEventListener('abort', abort); reject(new Error('Search cancelled')); };
-			const finish = () => signal.removeEventListener('abort', abort);
-			signal.addEventListener('abort', abort, { once: true });
-			void pending.then(() => { finish(); resolve(); }, (error: unknown) => {
-				finish(); reject(error instanceof Error ? error : new Error(String(error)));
-			});
-			if (signal.aborted) abort();
-		});
-	}
-
 	async function searchFilePathIndex(
 		root: string,
 		query: string,
@@ -194,7 +182,7 @@ export function createFilePathIndex(inventory = { collect: collectFilePaths, sca
 		if (options.signal?.aborted) throw new Error('Search cancelled');
 		const includeWorktrees = options.includeWorktrees ?? false;
 		const entry = indexFor(root, includeWorktrees, options.exclusionPolicy ?? activeExclusionPolicy(), options.worktreeRoots ?? []);
-		await waitForIndex(ensureIndexed(entry, options.worktreeRoots ?? []), options.signal);
+		await waitForShared(ensureIndexed(entry, options.worktreeRoots ?? []), options.signal);
 		if (options.signal?.aborted) throw new Error('Search cancelled');
 		const needle = query.toLowerCase();
 		const fuzzy = options.matchMode === 'fuzzy';

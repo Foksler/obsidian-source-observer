@@ -4,8 +4,6 @@ import { promises as fsp } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-export interface RgOutput { text: string; truncated: boolean; }
-
 /** Which ripgrep the searches use; `configuredError` explains why a configured path was skipped. */
 export interface RipgrepResolution {
 	executable: string | null;
@@ -94,51 +92,7 @@ export async function resolveRgExecutable(): Promise<string | null> {
 	return (await resolveRipgrep()).executable;
 }
 
-export async function runRipgrep(args: string[], signal: AbortSignal, maxBytes = 8 * 1024 * 1024, cwd?: string): Promise<RgOutput> {
-	if (signal.aborted) throw new Error('Search cancelled');
-	const executable = await resolveRgExecutable();
-	if (signal.aborted) throw new Error('Search cancelled');
-	if (!executable) {
-		const error = new Error('ripgrep executable was not found') as NodeJS.ErrnoException;
-		error.code = 'ENOENT';
-		throw error;
-	}
-	return new Promise((resolve, reject) => {
-		const child = spawn(executable, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-		let stdout = '';
-		let stderr = '';
-		let bytes = 0;
-		let truncated = false;
-		child.stdout.setEncoding('utf8');
-		child.stdout.on('data', (chunk: string) => {
-			if (truncated) return;
-			const chunkBytes = Buffer.byteLength(chunk, 'utf8');
-			if (bytes + chunkBytes <= maxBytes) {
-				stdout += chunk;
-				bytes += chunkBytes;
-				return;
-			}
-			const remaining = Math.max(0, maxBytes - bytes);
-			stdout += Buffer.from(chunk).subarray(0, remaining).toString('utf8');
-			truncated = true;
-			child.kill();
-		});
-		child.stderr.setEncoding('utf8');
-		child.stderr.on('data', (chunk: string) => { stderr += chunk; });
-		child.once('error', reject);
-		child.once('close', (code) => {
-			signal.removeEventListener('abort', abort);
-			if (signal.aborted) reject(new Error('Search cancelled'));
-			else if (truncated || code === 0 || code === 1) resolve({ text: stdout, truncated });
-			else reject(new Error(stderr.trim() || `rg exited with code ${code}`));
-		});
-		const abort = () => child.kill();
-		if (signal.aborted) abort();
-		else signal.addEventListener('abort', abort, { once: true });
-	});
-}
-
-/** Return false from the consumer to stop a bounded inventory; content searches consume the full stream. */
+/** Return false to stop at the result limit. Paged searches consume the entire stream for exact totals. */
 export async function streamRipgrep(args: string[], signal: AbortSignal, line: (record: string) => void | boolean, separator = '\n', cwd?: string): Promise<void> {
 	if (signal.aborted) throw new Error('Search cancelled');
 	const executable = await resolveRgExecutable();

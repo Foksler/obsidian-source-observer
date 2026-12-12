@@ -17,8 +17,7 @@ function canonical(value: string): string {
 }
 
 /** Reuse path resolution across the events of one search, including symlinked roots. */
-export function createRgParser(root?: string): (line: string, limit?: number | ((file: string, count: number) => number)) => SearchResultGroup | null {
-	const canonicalRoot = root ? canonical(root) : '';
+export function createRgParser(root?: string, canonicalRoot = root ? canonical(root) : ''): (line: string, limit?: number | ((file: string, count: number) => number)) => SearchResultGroup | null {
 	const paths = new Map<string, string>();
 	const resolve = (raw: string) => {
 		if (!root) return raw;
@@ -59,20 +58,4 @@ export function createRgParser(root?: string): (line: string, limit?: number | (
 		}
 		return { filePath, matches };
 	};
-}
-
-export function parseRgJson(output: string, limit = 1000, root?: string): SearchResultGroup[] {
-	const parse = createRgParser(root);
-	const groups = new Map<string, SearchResultGroup>();
-	let count = 0;
-	for (const line of output.split(/\r?\n/)) {
-		if (count >= limit) break;
-		const group = parse(line, limit - count);
-		if (!group) continue;
-		const previous = groups.get(group.filePath);
-		if (previous) for (const match of group.matches) previous.matches.push(match);
-		else groups.set(group.filePath, group);
-		count += group.matches.length;
-	}
-	return [...groups.values()];
 }
