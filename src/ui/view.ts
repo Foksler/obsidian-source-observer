@@ -1,44 +1,34 @@
-import type { FileObservation } from '../files/index.ts';
-import { FileScope } from '../files/index.ts';
-import type { RepositoryContext } from '../git/index.ts';
-import { clearWorktreeCaches } from '../git/index.ts';
-import { WorkspaceController } from '../app/index.ts';
-import { WorkspaceTransitions } from '../app/index.ts';
-import { WorkspaceSession } from '../workspace/index.ts';
+import { FileScope, containsFile, type FileObservation, type NewEntryKind } from '../files/index.ts';
+import { clearWorktreeCaches, getFileDiff } from '../git/index.ts';
+import { WorkspaceController, WorkspaceTransitions, normalizeShortcuts } from '../app/index.ts';
+import { WorkspaceSession, normalizeFolderWorkspace } from '../workspace/index.ts';
 import { ItemView, WorkspaceLeaf, Notice, Scope, Platform, setIcon } from 'obsidian';
 import * as fs from 'fs';
 import * as path from 'path';
-import type {PluginContext} from './PluginContext.ts';
+import type { PluginContext } from './PluginContext.ts';
 import { FileTree } from './fileTree.ts';
-import type {NewEntryKind} from '../files/index.ts';
 import { confirmAction, chooseDocumentConflict } from './confirmModal.ts';
 import { promptForName } from './nameModal.ts';
-import { containsFile } from '../files/index.ts';
 import { CodePane } from './codePane.ts';
 import { EditorTabs, type SourceTab } from './editorTabs.ts';
 import { FolderTabs } from './folderTabs.ts';
-import { normalizeFolderWorkspace } from '../workspace/index.ts';
 import { SymbolPicker } from './symbolPicker.ts';
 import { SearchEverywhereModal, type EverywhereState } from './searchEverywhereModal.ts';
 import { FindInFilesModal } from './findInFilesModal.ts';
-import { addVerticalSplitter } from './verticalSplitter.ts';
-import type { FindInFilesState } from '../search/index.ts';
-import {bindShortcuts} from './searchShortcuts.ts';
-import {normalizeShortcuts} from '../app/index.ts';
+import { buildSection } from './sidebarSection.ts';
+import { ChangesPanel } from './changesPanel.ts';
+import { bindShortcuts } from './searchShortcuts.ts';
 import { registerDoubleShiftSearch } from './doubleShiftSearch.ts';
-import type { SearchTab, SearchAction, EverywhereResult } from '../search/index.ts';
+import type { SearchTab, SearchAction, EverywhereResult, FindInFilesState } from '../search/index.ts';
 
 import { LspNavigation, navigationAdapters } from './lspNavigation.ts';
-import {getFileDiff,type ChangedFile} from '../git/index.ts';
-import {renderDiff} from './renderDiff.ts';
+import { renderDiff } from './renderDiff.ts';
 import { MarkdownPreview, isMarkdownFile } from '../obsidian/index.ts';
 
 export const VIEW_TYPE = 'source-observer';
 
 /** Debounce delay for the file-tree search input, in ms. */
 const SEARCH_DEBOUNCE_MS = 0;
-/** Keeps section title ids unique across open views. */
-let sectionTitleCount = 0;
 
 interface ElectronRemote {
 	dialog: {
@@ -46,67 +36,110 @@ interface ElectronRemote {
 	};
 }
 
-/**
- * Main plugin view — two-column layout with a file/changes sidebar on the left
- * and a code or diff pane on the right. Watches `.git/index` and `.git/refs`
- * with `fs.watch`, falling back to polling `git status` on an interval.
- */
+interface ViewCommand {
+	id: string;
+	name: string;
+	icon?: string;
+	toolbarLabel?: string;
+	palette?: boolean;
+	actionOrder?: number;
+	run: (view: SourceObserverView) => void;
+}
+
 export class SourceObserverView extends ItemView {
+	/** Toolbar order follows this list. Palette IDs are persisted by Obsidian. */
+	static readonly commands: readonly ViewCommand[] = [
+		{ id: 'open-folders', name: 'Open folders', icon: 'folder-plus', toolbarLabel: 'Open folders…', palette: true, run: v => void v.openFolderDialog() },
+		{ id: 'back', name: 'Go back', icon: 'arrow-left', actionOrder: 7, run: v => void v.codePane.goBack() },
+		{ id: 'forward', name: 'Go forward', icon: 'arrow-right', actionOrder: 8, run: v => void v.codePane.goForward() },
+		{ id: 'search-in-files', name: 'Search in files', icon: 'search', palette: true, actionOrder: 3, run: v => v.openFindInFiles() },
+		{ id: 'search-everywhere', name: 'Search everywhere', icon: 'search-code', palette: true, run: v => v.openSearchEverywhere() },
+		{ id: 'quick-open', name: 'Quick open file', icon: 'file-search', palette: true, actionOrder: 1, run: v => v.openFiles() },
+		{ id: 'locate-current-file', name: 'Locate current file in tree', icon: 'locate-fixed', actionOrder: 2, run: v => void v.locateCurrentFile() },
+		{ id: 'document-symbols', name: 'Go to symbol in file', icon: 'list-tree', palette: true, actionOrder: 4, run: v => v.showSymbols(true) },
+		{ id: 'workspace-symbols', name: 'Go to symbol in workspace', toolbarLabel: 'Go to symbol',
+			icon: 'shapes', palette: true, actionOrder: 5, run: v => v.showSymbols(false) },
+		{ id: 'definition', name: 'Go to definition (F12)', icon: 'corner-down-right', run: v => v.navigateEditor('jumpToDefinition') },
+		{ id: 'references', name: 'Find references (Shift+F12)', icon: 'list', run: v => v.navigateEditor('findReferences') },
+		{ id: 'restart-php-navigation', name: 'Restart language navigation', palette: true, actionOrder: 6, run: v => v.restartNavigation() },
+	];
+
 	plugin: PluginContext;
- private workspaceState?: WorkspaceSession;
- private transitionsState?: WorkspaceTransitions;
- private get transitions() { return this.transitionsState ??= new WorkspaceTransitions(this.workspaceSession,()=>this.closed); }
- private get workspaceSession() { return this.workspaceState ??= new WorkspaceSession(); }
- private controllerState?: WorkspaceController;
- private get workspaceController() {
-  return this.controllerState ??= new WorkspaceController(this.workspaceSession, {
-   closed:()=>this.closed, prepareDocument:()=>this.codePane.prepareToLeave(),
-   captureFolder:()=>({editor:this.codePane.captureSession(),tabs:this.editorTabs.captureState(),treeQuery:this.treeSearchInput.value,changesQuery:this.changesQuery}),
-   restoreEditor:session=>this.codePane.restorePreparedSession(session),
-   beforeChange:()=>{
-    ++this.workspaceSession.contentGeneration; this.everywhere?.close();this.findInFiles?.close();this.stopWatching();
-    if(this.treeSearchTimer!==null) {window.clearTimeout(this.treeSearchTimer);this.treeSearchTimer=null;}
-    this.indexedWorktrees=[];this.isRepo=false;this.gitRoot='';this.gitContext=null;this.repositoryContext=null;this.setGitError(null);this.updateGitVisibility();this.allChanges=[];
-   },
-   presentFolder:(dir,session)=>{
-    this.markdownPreview.clear();this.editorTabs.restoreState(session?.tabs??null);this.pathLabel.setText('');this.updatePreviewToggle();
-    this.treeSearchInput.value=session?.treeQuery??'';this.changesQuery=session?.changesQuery??'';this.changesSearchInput.value=this.changesQuery;
-    this.treeSearchInput.toggleClass('so-search-input-hidden',!this.treeSearchInput.value);this.changesSearchInput.toggleClass('so-search-input-hidden',!this.changesQuery);
-    this.updateChangeCounts();this.renderChanges(this.changesQuery);this.folderTabs.setFolders(this.workspaceSession.folders,dir);
-    this.warmSearchIndex();this.syncNavigation();
-   },
-   presentFolders:()=>this.folderTabs.setFolders(this.workspaceSession.folders,this.workspaceSession.activeFolder),persistFolders:()=>this.persistFolders(),
-   loadTree:dir=>this.fileTree.loadPath(dir),worktrees:dir=>this.plugin.worktrees.roots(dir),applyWorktrees:roots=>{this.indexedWorktrees=roots;},
-   treeQuery:()=>this.treeSearchInput.value,filterTree:query=>this.fileTree.search(query),refreshGit:()=>this.refreshChanges(),watch:()=>this.startWatching(),
-   showActive:async()=>{
-    const active=this.editorTabs.getActive();
-    if(active?.kind==='code' && this.workspaceSession.previews.has(active.filePath)) await this.showPreview(active.filePath);
-    else if(active?.kind==='code') await this.codePane.open(active.filePath);else if(active) await this.openTab(active);
-   },
-   poll:enabled=>{if(enabled)this.observation?.enablePolling();else this.observation?.stopPolling();},
-  });
- }
+	private readonly workspaceSession = new WorkspaceSession();
+	private readonly transitions = new WorkspaceTransitions(this.workspaceSession, () => this.closed);
+	private readonly changes: ChangesPanel;
+	private readonly workspaceController = this.createWorkspaceController();
+
+	private createChangesPanel() {
+		return new ChangesPanel(this.plugin, this.workspaceSession, {
+			closed: () => this.closed,
+			refreshTree: () => { void this.fileTree.refreshGitStatus(); },
+			contextChanged: () => this.observeRepositories(),
+			openDiff: filePath => { void this.openTab({ filePath, kind: 'diff' }); },
+			deleted: (file, root) => this.onPathDeleted(file, root),
+		});
+	}
+
+	private createWorkspaceController() {
+		const state = this.workspaceSession;
+		return new WorkspaceController(state, {
+			closed: () => this.closed,
+			prepareDocument: () => this.codePane.prepareToLeave(),
+			captureFolder: () => ({
+				editor: this.codePane.captureSession(), tabs: this.editorTabs.captureState(),
+				treeQuery: this.treeSearchInput.value, changesQuery: this.changes.query,
+			}),
+			restoreEditor: session => this.codePane.restorePreparedSession(session),
+			beforeChange: () => {
+				state.contentGeneration++;
+				this.everywhere?.close();
+				this.findInFiles?.close();
+				this.stopWatching();
+				if (this.treeSearchTimer !== null) window.clearTimeout(this.treeSearchTimer);
+				this.treeSearchTimer = null;
+				this.indexedWorktrees = [];
+			},
+			presentFolder: (dir, session) => {
+				this.markdownPreview.clear();
+				this.editorTabs.restoreState(session?.tabs ?? null);
+				this.pathLabel.setText('');
+				this.updatePreviewToggle();
+				this.treeSearchInput.value = session?.treeQuery ?? '';
+				this.treeSearchInput.toggleClass('so-search-input-hidden', !this.treeSearchInput.value);
+				this.changes.reset(session?.changesQuery);
+				this.folderTabs.setFolders(state.folders, dir);
+				this.warmSearchIndex();
+				this.syncNavigation();
+			},
+			presentFolders: () => this.folderTabs.setFolders(state.folders, state.activeFolder),
+			persistFolders: () => this.persistFolders(),
+			loadTree: dir => this.fileTree.loadPath(dir),
+			worktrees: dir => this.plugin.worktrees.roots(dir),
+			applyWorktrees: roots => { this.indexedWorktrees = roots; },
+			treeQuery: () => this.treeSearchInput.value,
+			filterTree: query => this.fileTree.search(query),
+			refreshGit: () => this.changes.refresh(),
+			watch: () => this.startWatching(),
+			showActive: async () => {
+				const active = this.editorTabs.getActive();
+				if (!active) return;
+				if (active.kind === 'diff') await this.openTab(active);
+				else if (state.previews.has(active.filePath)) await this.showPreview(active.filePath);
+				else await this.codePane.open(active.filePath);
+			},
+			poll: enabled => enabled ? this.observation?.enablePolling() : this.observation?.stopPolling(),
+		});
+	}
+
 	private fileTree!: FileTree;
 	private codePane!: CodePane;
 	private markdownPreview!: MarkdownPreview;
 	private previewToggle!: HTMLButtonElement;
-	/** Markdown code tabs that show the rendered file instead of its source. */
 	private languageNavigation: LspNavigation | null = null;
 	private lspKey = '';
 	private rightPane!: HTMLElement;
-	private changesContainer!: HTMLElement;
-	private changesCounts!: HTMLElement;
 	private pathLabel!: HTMLElement;
-	private isRepo = false;
-	private gitRoot = '';
-	private gitContext: { path: string; isDirectory: boolean } | null = null;
-	private gitSplitter!: HTMLElement;
-	private allChanges: readonly ChangedFile[] = [];
-	private changesQuery = '';
-	private observation?:FileObservation;
- private repositoryContext:RepositoryContext|null=null;
- private gitError:string|null=null;
- private gitErrorLabel?:HTMLElement;
+	private observation?: FileObservation;
 	private treeSearchTimer: number | null = null;
 	private indexedWorktrees: string[] = [];
 	/** Folder and worktree option of the last filename-index warm-up. */
@@ -118,17 +151,14 @@ export class SourceObserverView extends ItemView {
 	private findStates = new Map<string, FindInFilesState>();
 	private clearShortcuts?: () => void;
 	private searchLsps = new Map<string, LspNavigation>();
-	private gitSection!: HTMLElement;
-	private gitToggle!: HTMLButtonElement;
 	private closed = false;
 	private folderTabs!: FolderTabs;
-	private gitRequestId = 0;
 	private treeSearchInput!: HTMLInputElement;
-	private changesSearchInput!: HTMLInputElement;
 
 	constructor(leaf: WorkspaceLeaf, plugin: PluginContext) {
 		super(leaf);
 		this.plugin = plugin;
+		this.changes = this.createChangesPanel();
 		// View scopes run before Obsidian's global command palette shortcuts.
 		this.scope = new Scope(this.app.scope);
 		this.syncShortcuts();
@@ -169,57 +199,20 @@ export class SourceObserverView extends ItemView {
 			(dir) => { void this.closeFolder(dir).catch(() => new Notice('Could not close this folder.')); });
 
 		const sections = sidebar.createDiv({ cls: 'so-sidebar-sections' });
-		const { section: filesSection, body: treeBody, searchInput: treeSearch, titleId: filesTitleId } = this.buildSection(sections, 'Files');
+		const { section: filesSection, body: treeBody, searchInput: treeSearch, titleId: filesTitleId } = buildSection(this, sections, 'Files');
 		filesSection.addClass('so-files-section');
 		this.treeSearchInput = treeSearch;
 		// Named by the section title: an aria-label would show Obsidian's tooltip over the whole tree.
 		const treeContainer = treeBody.createDiv({ cls: 'so-tree', attr: { 'aria-labelledby': filesTitleId } });
 
-		const gitSplitter = addVerticalSplitter(this, sections, { label: 'Resize Git changes', sizeProperty: '--so-git-size',
-			fromBottom: true, initial: 0, minLast: 80, minRatio: 0, maxRatio: 100 });
-		this.gitSplitter = gitSplitter;
-		const { section: gitSection, body: changesBody, searchInput: changesSearch, headerRight: changesHeaderRight } =
-			this.buildSection(sections, 'Changes');
-		gitSection.addClass('so-git-section');
-		this.changesSearchInput = changesSearch;
-
-		const refreshBtn = changesHeaderRight.createEl('button', {
-			cls: 'so-search-icon-btn',
-			attr: { 'aria-label': 'Refresh changes' },
-		});
-		setIcon(refreshBtn, 'refresh-cw');
-		this.registerDomEvent(refreshBtn, 'click', (e) => {
-			e.stopPropagation();
-   this.plugin.repositories.invalidate();
-			void this.refreshChanges();
-		});
-
-		this.gitSection = gitSection;
-		this.gitToggle = changesHeaderRight.createEl('button', { cls: 'so-search-icon-btn', attr: { 'aria-label': 'Hide Git changes' } });
-		this.registerDomEvent(this.gitToggle, 'click', () => {
-			this.plugin.settings.gitPanelHidden = !this.plugin.settings.gitPanelHidden;
-			void this.plugin.saveSettings();
-		});
-		this.updateGitVisibility();
-
-		this.changesCounts = changesHeaderRight.createDiv({ cls: 'so-section-counts' });
-  this.gitErrorLabel=changesBody.createDiv({cls:'so-changes-empty'});this.gitErrorLabel.hidden=true;
-		this.changesContainer = changesBody.createDiv({ cls: 'so-changes' });
+		this.changes.mount(this, sections);
 
 		// ── Right pane ────────────────────────────────────────────────
 		const main = root.createDiv({ cls: 'so-main' });
 		const toolbar = main.createDiv({ cls: 'so-toolbar' });
-		this.addToolbarButton(toolbar, 'folder-plus', 'Open folders…', () => { void this.openFolderDialog(); });
-		this.addToolbarButton(toolbar, 'arrow-left', 'Go back', () => { void this.codePane.goBack(); });
-		this.addToolbarButton(toolbar, 'arrow-right', 'Go forward', () => { void this.codePane.goForward(); });
-		this.addToolbarButton(toolbar, 'search', 'Search in files', () => this.openFindInFiles());
-		this.addToolbarButton(toolbar, 'search-code', 'Search everywhere', () => this.openSearchEverywhere());
-		this.addToolbarButton(toolbar, 'file-search', 'Quick open file', () => this.openFiles());
-		this.addToolbarButton(toolbar, 'locate-fixed', 'Locate current file in tree', () => { void this.locateCurrentFile(); });
-		this.addToolbarButton(toolbar, 'list-tree', 'Go to symbol in file', () => this.showSymbols(true));
-		this.addToolbarButton(toolbar, 'shapes', 'Go to symbol', () => this.showSymbols(false));
-		this.addToolbarButton(toolbar, 'corner-down-right', 'Go to definition (F12)', () => { const view = this.codePane.getEditor(); if (view) this.languageNavigation?.jumpToDefinition(view); });
-		this.addToolbarButton(toolbar, 'list', 'Find references (Shift+F12)', () => { const view = this.codePane.getEditor(); if (view) this.languageNavigation?.findReferences(view); });
+		for (const { icon, name, toolbarLabel, run } of SourceObserverView.commands) {
+			if (icon) this.addToolbarButton(toolbar, icon, toolbarLabel ?? name, () => run(this));
+		}
 		this.markdownPreview = this.addChild(new MarkdownPreview(this.app));
 		this.editorTabs = new EditorTabs(main.createDiv(), (tab) => { void this.openTab(tab); }, () => {
 			void this.closeContentIfEmpty();
@@ -271,7 +264,7 @@ export class SourceObserverView extends ItemView {
 			treeContainer,
 			this.plugin.settings.showHidden,
 			(filePath) => { void this.openTab({ filePath, kind: 'code' }); },
-			(selection) => this.setGitContext(selection),
+			(selection) => this.changes.select(selection),
 			(selection, event, row, root) => this.plugin.showFileMenu(selection, event, row, root, {
 				onDeleted: (deletedPath, rootPath) => this.onPathDeleted(deletedPath, rootPath),
 				confirmFolderDelete: (folderPath) => confirmAction(this.app, 'Delete folder',
@@ -284,8 +277,8 @@ export class SourceObserverView extends ItemView {
 			}),
 		);
 
-  this.fileTree.setSearchRuntime(this.plugin.search);
- this.fileTree.setRepositories(this.plugin.repositories,()=>this.observeRepositories(),dir=>this.plugin.worktrees.roots(dir));
+		this.fileTree.setSearchRuntime(this.plugin.search);
+		this.fileTree.setRepositories(this.plugin.repositories, () => this.observeRepositories(), dir => this.plugin.worktrees.roots(dir));
 		this.fileTree.setIncludeWorktrees(this.plugin.settings.includeWorktrees);
 		void this.fileTree.setExcludedFiles(this.plugin.settings.excludedFiles);
 
@@ -296,10 +289,6 @@ export class SourceObserverView extends ItemView {
 				SEARCH_DEBOUNCE_MS,
 			);
 		});
-		this.registerDomEvent(changesSearch, 'input', () => {
-			this.changesQuery = changesSearch.value;
-			this.renderChanges(this.changesQuery);
-		});
 
 		// Re-render when font size or hidden-file settings change.
 		const settingsRef = this.plugin.settingsEvents.on('changed', () => {
@@ -307,8 +296,7 @@ export class SourceObserverView extends ItemView {
 			this.codePane.setShortcuts(this.plugin.settings.shortcuts);
 			this.findInFiles?.close();
 			this.everywhere?.close();
-			for (const lsp of this.searchLsps.values()) lsp.dispose();
-			this.searchLsps.clear();
+			this.clearSearchLsps();
 			root.toggleClass('so-cursor-theme', this.plugin.settings.syntaxTheme === 'cursor-monokai');
 			this.codePane.setFontOptions(this.plugin.settings.editorFontFamily, this.plugin.settings.editorFontLigatures);
 			this.codePane.setFontSize(this.plugin.settings.fontSize);
@@ -318,8 +306,8 @@ export class SourceObserverView extends ItemView {
 			this.fileTree.setIncludeWorktrees(this.plugin.settings.includeWorktrees);
 			void this.fileTree.setExcludedFiles(this.plugin.settings.excludedFiles);
 			this.warmSearchIndex();
-			this.updateGitVisibility();
-   this.observation?.updateScope(this.fileScope());
+			this.changes.updateVisibility();
+			this.observation?.updateScope(this.fileScope());
 			this.syncNavigation();
 		});
 		this.register(() => this.plugin.settingsEvents.offref(settingsRef));
@@ -339,8 +327,7 @@ export class SourceObserverView extends ItemView {
 		if (key === this.lspKey) return;
 		this.lspKey = key;
 		this.codePane.setLsp(null);
-		for (const lsp of this.searchLsps.values()) lsp.dispose();
-		this.searchLsps.clear();
+		this.clearSearchLsps();
 		this.languageNavigation?.dispose();
 		const folderRequest = this.workspaceSession.folderEpoch;
 		this.languageNavigation = key
@@ -385,53 +372,78 @@ export class SourceObserverView extends ItemView {
 		return this.plugin.saveSettings();
 	}
 
-	private async closeFolder(dir: string) {await this.workspaceController.close(dir);}
- private async activateFolder(dir: string) {await this.workspaceController.activate(dir);}
+	private async closeFolder(dir: string) { await this.workspaceController.close(dir); }
+	private async activateFolder(dir: string) { await this.workspaceController.activate(dir); }
 
 	private fileScope() {
-  return new FileScope(this.workspaceSession.activeFolder,{showHidden:this.plugin.settings.showHidden,includeWorktrees:this.plugin.settings.includeWorktrees,
-   excludedFiles:this.plugin.settings.excludedFiles??[],worktreeRoots:this.indexedWorktrees});
- }
- private refreshObservedGit() {
-  const owner=this.observation;if(!owner)return;
-  void this.refreshWorktreeContext().then(()=>{if(this.observation===owner && !this.closed)void this.refreshChanges();});
- }
- private async refreshWorktreeContext() {
-  const root=this.workspaceSession.activeFolder,owner=this.observation;
-  if(!root || !owner)return;
-  // Refresh before expiry while keystrokes can still use the current topology.
-  const worktrees=await this.plugin.worktrees.roots(root, false, 6_000);
-  if(this.closed || root!==this.workspaceSession.activeFolder || this.observation!==owner)return;
-  if(JSON.stringify(worktrees)===JSON.stringify(this.indexedWorktrees)){owner.updateScope(this.fileScope());return;}
-  this.indexedWorktrees=worktrees;owner.updateScope(this.fileScope());this.plugin.search.invalidate(root);
-  await this.fileTree.setWorktreeRoots(worktrees);
- }
- private observeRepositories() {
-  const contexts=[...(this.fileTree.getRepositoryContexts?.()??[]),...(this.repositoryContext?[this.repositoryContext]:[])];
-  this.observation?.setRepositories(contexts);
- }
- private startWatching() {
-  this.stopWatching();
-  if(!this.workspaceSession.activeFolder || this.closed)return;
-  this.observation=this.plugin.observations.open(this.fileScope(),{
-   currentFile:()=>this.codePane.getCurrentFile(),contentChanged:()=>{void this.codePane.reloadIfChanged();},
-   pathsChanged:()=>{this.plugin.search.invalidate(this.workspaceSession.activeFolder);void this.plugin.search.warm(this.workspaceSession.activeFolder,this.plugin.settings.includeWorktrees).catch(()=>{});void this.fileTree.refresh().catch(()=>{});},
-   gitChanged:()=>this.refreshObservedGit(),
-   invalidateGit:(target,topology)=>{
-    if(target)this.plugin.repositories.invalidatePath(target);else this.plugin.repositories.invalidate();
-    if(topology){this.plugin.repositories.invalidateDiscovery();this.plugin.worktrees.clear();clearWorktreeCaches();}
-   },
-   poll:()=>{this.refreshObservedGit();void this.fileTree.refresh().catch(()=>{});void this.codePane.reloadIfChanged();},
-  },{
-   // Timer adaptation keeps the filesystem owner independent of Obsidian's window lifecycle.
-   after:(callback,delay)=>{const timer=window.setTimeout(callback,delay);return ()=>window.clearTimeout(timer);},
-   every:(callback,delay)=>{const timer=window.setInterval(callback,delay);return ()=>window.clearInterval(timer);},
-   watch:(target,recursive,changed,failed)=>{const handle=fs.watch(target,{recursive},(event,filename)=>changed(event,filename?.toString()??null));handle.on('error',failed);return handle;},
-  });
-  this.observeRepositories();
- }
- private scheduleChangesRefresh() {this.plugin.repositories.invalidate();this.observation?.scheduleGit();}
- private stopWatching() {if(this.observation)this.plugin.observations.close(this.observation);this.observation=undefined;}
+		const { showHidden, includeWorktrees, excludedFiles } = this.plugin.settings;
+		return new FileScope(this.workspaceSession.activeFolder, {
+			showHidden, includeWorktrees, excludedFiles, worktreeRoots: this.indexedWorktrees,
+		});
+	}
+
+	private async refreshObservedGit() {
+		const root = this.workspaceSession.activeFolder;
+		const owner = this.observation;
+		if (!root || !owner) return;
+		// Refresh before expiry while keystrokes can still use the current topology.
+		const worktrees = await this.plugin.worktrees.roots(root, false, 6_000);
+		if (this.closed || root !== this.workspaceSession.activeFolder || this.observation !== owner) return;
+		const changed = worktrees.length !== this.indexedWorktrees.length || worktrees.some((tree, i) => tree !== this.indexedWorktrees[i]);
+		this.indexedWorktrees = worktrees;
+		owner.updateScope(this.fileScope());
+		if (changed) {
+			this.plugin.search.invalidate(root);
+			await this.fileTree.setWorktreeRoots(worktrees);
+		}
+		if (this.observation === owner && !this.closed) await this.changes.refresh();
+	}
+
+	private observeRepositories() {
+		const contexts = [...this.fileTree.getRepositoryContexts()];
+		if (this.changes.context) contexts.push(this.changes.context);
+		this.observation?.setRepositories(contexts);
+	}
+
+	private startWatching() {
+		this.stopWatching();
+		const root = this.workspaceSession.activeFolder;
+		if (!root || this.closed) return;
+		const { repositories, worktrees, search } = this.plugin;
+		const refresh = () => { void this.fileTree.refresh().catch(() => {}); };
+		const reload = () => { void this.codePane.reloadIfChanged(); };
+		this.observation = this.plugin.observations.open(this.fileScope(), {
+			currentFile: () => this.codePane.getCurrentFile(),
+			contentChanged: reload,
+			pathsChanged: () => {
+				search.invalidate(root);
+				void search.warm(root, this.plugin.settings.includeWorktrees).catch(() => {});
+				refresh();
+			},
+			gitChanged: () => { void this.refreshObservedGit(); },
+			invalidateGit: (target, topology) => {
+				if (target) repositories.invalidatePath(target);
+				else repositories.invalidate();
+				if (topology) {
+					repositories.invalidateDiscovery();
+					worktrees.clear();
+					clearWorktreeCaches();
+				}
+			},
+			poll: () => { void this.refreshObservedGit(); refresh(); reload(); },
+		});
+		this.observeRepositories();
+	}
+
+	private scheduleChangesRefresh() {
+		this.plugin.repositories.invalidate();
+		this.observation?.scheduleGit();
+	}
+
+	private stopWatching() {
+		if (this.observation) this.plugin.observations.close(this.observation);
+		this.observation = undefined;
+	}
 
 	private async locateCurrentFile() {
 		const filePath = this.editorTabs.getActive()?.filePath ?? this.codePane.getCurrentFile();
@@ -453,142 +465,6 @@ export class SourceObserverView extends ItemView {
 			await this.fileTree.search('');
 			new Notice(failure);
 		}
-	}
-
-	private buildSection(parent: HTMLElement, title: string) {
-		const section = parent.createDiv({ cls: 'so-section' });
-		const header = section.createDiv({ cls: 'so-section-header' });
-
-		const toggle = header.createEl('button', { cls: 'so-section-toggle', attr: { 'aria-label': `Toggle ${title.toLowerCase()}`, 'aria-expanded': 'true' } });
-		const chevron = toggle.createSpan({ cls: 'so-section-chevron', text: '▾' });
-		const titleId = `so-section-title-${++sectionTitleCount}`;
-		toggle.createSpan({ cls: 'so-section-title', text: title, attr: { id: titleId } });
-
-		const headerRight = header.createDiv({ cls: 'so-section-header-right' });
-		const searchBtn = headerRight.createEl('button', { cls: 'so-search-icon-btn', attr: { 'aria-label': `Filter ${title.toLowerCase()}` } });
-		setIcon(searchBtn, 'search');
-
-		const body = section.createDiv({ cls: 'so-section-body' });
-		const searchInput = body.createEl('input', {
-			cls: 'so-search-input so-search-input-hidden',
-			attr: { type: 'text', placeholder: `Search ${title.toLowerCase()}…` },
-		});
-
-		this.registerDomEvent(toggle, 'click', () => {
-			const isOpen = !body.hasClass('so-section-body-hidden');
-			body.toggleClass('so-section-body-hidden', isOpen);
-			chevron.setText(isOpen ? '▸' : '▾');
-			toggle.setAttribute('aria-expanded', String(!isOpen));
-		});
-
-		this.registerDomEvent(searchBtn, 'click', (e) => {
-			e.stopPropagation();
-			const hidden = searchInput.hasClass('so-search-input-hidden');
-			searchInput.toggleClass('so-search-input-hidden', !hidden);
-			if (hidden) {
-				body.removeClass('so-section-body-hidden');
-				chevron.setText('▾');
-				searchInput.focus();
-			} else {
-				searchInput.value = '';
-				searchInput.dispatchEvent(new Event('input'));
-			}
-		});
-
-		return { section, body, searchInput, headerRight, titleId };
-	}
-
-	private setGitContext(context: { path: string; isDirectory: boolean }) {
-		if (this.gitContext?.path === context.path && this.gitContext.isDirectory === context.isDirectory) return;
-		this.gitContext = context;
-		// Keep the current snapshot visible until the next Git context is resolved.
-		void this.refreshChanges();
-	}
-
-	private setGitError(error:string|null) {
-  this.gitError=error;
-  if(error && !this.allChanges.length)this.changesContainer?.empty();
-  if(this.gitErrorLabel){this.gitErrorLabel.hidden=!error;this.gitErrorLabel.setText(error?'Git status unavailable':'');this.gitErrorLabel.title=error??'';}
- }
- private async refreshChanges() {
-  if(!this.workspaceSession.activeFolder)return;
-  void this.fileTree.refreshGitStatus();
-  const root=this.workspaceSession.activeFolder,folderRequest=this.workspaceSession.folderGeneration,requestId=++this.gitRequestId;
-  const current=()=>!this.closed && root===this.workspaceSession.activeFolder && folderRequest===this.workspaceSession.folderGeneration && requestId===this.gitRequestId;
-  const selected=this.gitContext??{path:root,isDirectory:true};
-  const discovery=await this.plugin.repositories.resolve(selected.path,selected.isDirectory);if(!current())return;
-  if(discovery.state==='error'){this.setGitError(discovery.error);this.updateGitVisibility();return;}
-  const context=discovery.state==='ready'?discovery.context:null;
-  const snapshot=context?await this.plugin.repositories.read(context):null;if(!current())return;
-  const error=snapshot?.state==='error'?snapshot.error:null;
-  const changes=snapshot?.state==='ready'?snapshot.changes:snapshot?.lastGood?.changes??(context?.root===this.gitRoot?this.allChanges:[]);
-  const changed=this.gitRoot!==(context?.root??'') || this.isRepo!==!!context || changes.length!==this.allChanges.length
-   || changes.some((change,index)=>change.file!==this.allChanges[index]?.file || change.code!==this.allChanges[index]?.code);
-  const errorChanged=!!this.gitError!==!!error;
-  this.repositoryContext=context;this.observeRepositories();this.setGitError(error);
-  this.gitRoot=context?.root??'';this.isRepo=!!context;this.updateGitVisibility();
-  if(!changed && !(errorChanged && !changes.length))return;
-  this.allChanges=changes;this.updateChangeCounts();this.renderChanges(this.changesQuery);
- }
-
-	private updateChangeCounts() {
-		this.changesCounts.empty();
-		const newCount = this.allChanges.filter((cf) => cf.code.includes('A') || cf.code.includes('?')).length;
-		const modCount = this.allChanges.filter((cf) => cf.code.includes('M')).length;
-		const delCount = this.allChanges.filter((cf) => cf.code.includes('D')).length;
-		if (newCount > 0) this.changesCounts.createSpan({ cls: 'so-count-badge so-count-new', text: String(newCount) });
-		if (modCount > 0) this.changesCounts.createSpan({ cls: 'so-count-badge so-count-modified', text: String(modCount) });
-		if (delCount > 0) this.changesCounts.createSpan({ cls: 'so-count-badge so-count-deleted', text: String(delCount) });
-	}
-
-	private renderChanges(query: string) {
-		this.changesContainer.empty();
-		const filtered = query.trim()
-			? this.allChanges.filter((cf) => cf.file.toLowerCase().includes(query.toLowerCase()))
-			: this.allChanges;
-
-		if (filtered.length === 0) {
-   if(this.gitError)return;
-			const text = query
-				? 'No results'
-				: this.isRepo
-					? this.gitError?'Git status unavailable':'No changes'
-					: 'Not a git repository';
-			this.changesContainer.createEl('span', { cls: 'so-changes-empty', text });
-			return;
-		}
-		for (const cf of filtered) this.renderChangeRow(cf);
-	}
-
-	private renderChangeRow(cf: ChangedFile) {
-		const root = this.gitRoot;
-		const row = this.changesContainer.createDiv({ cls: 'so-change-row' });
-
-		const badge = row.createSpan({ cls: 'so-change-badge' });
-		badge.setText(cf.code.trim());
-		if (cf.code.includes('M')) badge.addClass('so-badge-modified');
-		else if (cf.code.includes('A') || cf.code.includes('?')) badge.addClass('so-badge-added');
-		else if (cf.code.includes('D')) badge.addClass('so-badge-deleted');
-
-		const label = row.createSpan({ cls: 'so-change-file', text: path.basename(cf.file) });
-		// Basenames collide across directories — show the relative dir as context.
-		const dir = path.dirname(cf.file);
-		if (dir && dir !== '.') label.createSpan({ cls: 'so-change-dir', text: ` ${dir}/` });
-		row.title = cf.file;
-		const filePath = path.isAbsolute(cf.file) ? cf.file : path.join(root, cf.file);
-		row.addEventListener('contextmenu', (event) => {
-			if (this.closed || root !== this.gitRoot) return;
-			event.preventDefault();
-			event.stopPropagation();
-			this.plugin.showFileMenu({ path: filePath, isDirectory: false }, event, row, root, {
-				onDeleted: (deletedPath, rootPath) => this.onPathDeleted(deletedPath, rootPath),
-			});
-		});
-
-		row.addEventListener('click', () => {
-			if (this.closed || root !== this.gitRoot) return;
-			void this.openTab({ filePath, kind: 'diff' });
-		});
 	}
 
 	/** Opens a new file and selects the new entry in the tree. */
@@ -621,22 +497,22 @@ export class SourceObserverView extends ItemView {
 		await this.fileTree.refresh();
 		if (this.closed || this.workspaceSession.activeFolder !== activeRoot) return;
 		const active = this.editorTabs.getActive();
-		this.setGitContext(active ? { path: active.filePath, isDirectory: false }
+		this.changes.select(active ? { path: active.filePath, isDirectory: false }
 			: this.fileTree.getSelectedPath() ?? { path: activeRoot, isDirectory: true });
 	}
 
 	private async closeContentIfEmpty() {
-  if(this.editorTabs.getActive()) return;
-  const transition=this.transitions.content();
+		if (this.editorTabs.getActive()) return;
+		const transition = this.transitions.content();
 		if (await this.codePane.suspend() === false) {
 			const filePath = this.codePane.getCurrentFile();
 			if (filePath) this.editorTabs.show({ filePath, kind: 'code' });
 			return;
 		}
-  if(!transition.current() || this.editorTabs.getActive()) return;
+		if (!transition.current() || this.editorTabs.getActive()) return;
 		this.markdownPreview.clear(); this.pathLabel.setText('');
 		this.updatePreviewToggle();
-		this.setGitContext(this.fileTree.getSelectedPath() ?? { path: this.workspaceSession.activeFolder, isDirectory: true });
+		this.changes.select(this.fileTree.getSelectedPath() ?? { path: this.workspaceSession.activeFolder, isDirectory: true });
 	}
 
 	private async openTab(tab: SourceTab) {
@@ -646,21 +522,20 @@ export class SourceObserverView extends ItemView {
 			await this.showPreview(tab.filePath);
 			return;
 		}
-  const transition=this.transitions.content();
-  const requestId=transition.generation;
+		const transition = this.transitions.content();
 		if (tab.kind === 'code') {
 			this.codePane.rememberPosition();
 			await this.codePane.open(tab.filePath);
 			return;
 		}
-		if (await this.codePane.suspend() === false || requestId !== this.workspaceSession.contentGeneration || this.closed) return;
+		if (await this.codePane.suspend() === false || !transition.current()) return;
 		this.markdownPreview.clear();
 		this.editorTabs.show(tab);
 		this.updatePreviewToggle();
-		this.setGitContext({ path: tab.filePath, isDirectory: false });
+		this.changes.select({ path: tab.filePath, isDirectory: false });
 		this.pathLabel.setText(path.relative(this.workspaceSession.activeFolder, tab.filePath) + ' (diff)');
 		const diff = await getFileDiff(path.dirname(tab.filePath), tab.filePath);
-		if (requestId !== this.workspaceSession.contentGeneration || this.closed) return;
+		if (!transition.current()) return;
 		renderDiff(this.rightPane, diff);
 	}
 
@@ -669,25 +544,27 @@ export class SourceObserverView extends ItemView {
 		this.workspaceSession.shown(filePath);
 		this.pathLabel.setText(path.relative(this.workspaceSession.activeFolder, filePath) || filePath);
 		this.editorTabs.show({ filePath, kind: 'code' });
-		this.setGitContext({ path: filePath, isDirectory: false });
+		this.changes.select({ path: filePath, isDirectory: false });
 		this.updatePreviewToggle();
 	}
 
 	private async showPreview(filePath: string) {
-  const requestId = ++this.workspaceSession.contentGeneration;
-  if (await this.codePane.suspend() === false || requestId !== this.workspaceSession.contentGeneration || this.closed) return false;
-  this.fileShown(filePath);
-		await this.markdownPreview.show(this.rightPane, filePath, () => !this.closed && requestId === this.workspaceSession.contentGeneration);
-  return !this.closed && requestId===this.workspaceSession.contentGeneration;
+		const transition = this.transitions.content();
+		if (await this.codePane.suspend() === false || !transition.current()) return false;
+		this.fileShown(filePath);
+		await this.markdownPreview.show(this.rightPane, filePath, () => transition.current());
+		return transition.current();
 	}
 
 	private async toggleMarkdownPreview() {
 		const active = this.editorTabs.getActive();
 		if (this.closed || active?.kind !== 'code' || !isMarkdownFile(active.filePath)) return;
-  const preview = this.workspaceSession.previews.has(active.filePath);
-  if(!await this.codePane.prepareToLeave() || this.closed || this.editorTabs.getActive()?.filePath!==active.filePath) return;
-  if(preview) this.workspaceSession.previews.delete(active.filePath); else this.workspaceSession.previews.add(active.filePath);
-  await this.openTab(active);
+		const { previews } = this.workspaceSession;
+		const preview = previews.has(active.filePath);
+		if (!await this.codePane.prepareToLeave() || this.closed || this.editorTabs.getActive()?.filePath !== active.filePath) return;
+		if (preview) previews.delete(active.filePath);
+		else previews.add(active.filePath);
+		await this.openTab(active);
 	}
 
 	private updatePreviewToggle() {
@@ -702,16 +579,6 @@ export class SourceObserverView extends ItemView {
 	private addToolbarButton(parent: HTMLElement, icon: string, label: string, callback: () => void) {
 		const button = parent.createEl('button', { cls: 'so-search-icon-btn', attr: { 'aria-label': label } });
 		setIcon(button, icon); this.registerDomEvent(button, 'click', callback);
-	}
-
-	private updateGitVisibility() {
-		const hidden = this.plugin.settings.gitPanelHidden;
-		this.gitSection.hidden = !this.isRepo && !this.gitError;
-		if (this.gitSplitter) this.gitSplitter.hidden = (!this.isRepo && !this.gitError) || hidden;
-		this.gitSection.toggleClass('so-git-collapsed', hidden);
-		this.gitToggle.setAttribute('aria-label', hidden ? 'Restore Git changes' : 'Hide Git changes');
-		this.gitToggle.title = hidden ? 'Restore Git changes' : 'Hide Git changes';
-		setIcon(this.gitToggle, hidden ? 'panel-bottom-open' : 'panel-bottom-close');
 	}
 
 	/** Builds the filename index ahead of the first query for the active folder and worktree option. */
@@ -748,16 +615,10 @@ export class SourceObserverView extends ItemView {
 		if (!this.workspaceSession.activeFolder) { new Notice('Open a folder first.'); return; }
 		if (this.everywhere) { this.everywhere.setTab(tab); return; }
 		this.findInFiles?.close();
-		const actions: SearchAction[] = [
-			{ id: 'quick-open', name: 'Quick open file', run: () => this.openFiles() },
-			{ id: 'locate-current-file', name: 'Locate current file in tree', run: () => { void this.locateCurrentFile(); } },
-			{ id: 'search-in-files', name: 'Search in files', run: () => this.openFindInFiles() },
-			{ id: 'document-symbols', name: 'Go to symbol in file', run: () => this.openSymbols(true) },
-			{ id: 'workspace-symbols', name: 'Go to symbol in workspace', run: () => this.openSymbols(false) },
-			{ id: 'restart-php-navigation', name: 'Restart language navigation', run: () => this.restartNavigation() },
-			{ id: 'back', name: 'Go back', run: () => { void this.codePane.goBack(); } },
-			{ id: 'forward', name: 'Go forward', run: () => { void this.codePane.goForward(); } },
-		];
+		const actions: SearchAction[] = SourceObserverView.commands
+			.filter(command => command.actionOrder !== undefined)
+			.sort((a, b) => a.actionOrder! - b.actionOrder!)
+			.map(({ id, name, run }) => ({ id, name, run: () => run(this) }));
 		this.everywhere = new SearchEverywhereModal(this.app, {
 			root: this.workspaceSession.activeFolder, search: this.plugin.search, roots: [...this.workspaceSession.folders], includeWorktrees: this.plugin.settings.includeWorktrees,
 			showHidden: this.plugin.settings.showHidden, recentFiles: [...this.workspaceSession.recents], actions,
@@ -785,6 +646,11 @@ export class SourceObserverView extends ItemView {
 		if (!this.closed && folderRequest === this.workspaceSession.folderGeneration) this.codePane.focus();
 	}
 
+	private clearSearchLsps() {
+		for (const lsp of this.searchLsps.values()) lsp.dispose();
+		this.searchLsps.clear();
+	}
+
 	private searchSymbols(query: string, root: string) {
 		if (this.closed) return Promise.resolve([]);
 		if (root === this.workspaceSession.activeFolder && this.languageNavigation) return this.languageNavigation.workspaceSymbols(query);
@@ -801,7 +667,10 @@ export class SourceObserverView extends ItemView {
 
 	openFiles() { this.openSearchEverywhere('files'); }
 
-	openSymbols(document: boolean) { this.showSymbols(document); }
+	private navigateEditor(action: 'jumpToDefinition' | 'findReferences') {
+		const editor = this.codePane.getEditor();
+		if (editor) this.languageNavigation?.[action](editor);
+	}
 
 	restartNavigation() { this.plugin.languages.restart(); this.lspKey = ''; this.syncNavigation(); }
 
@@ -828,8 +697,7 @@ export class SourceObserverView extends ItemView {
 		this.fileTree?.dispose();
 		this.workspaceSession.sessions.clear();
 		this.everywhere?.close();
-		for (const lsp of this.searchLsps.values()) lsp.dispose();
-		this.searchLsps.clear();
+		this.clearSearchLsps();
 		++this.workspaceSession.contentGeneration;
 		this.stopWatching();
 		if (this.treeSearchTimer) { window.clearTimeout(this.treeSearchTimer); this.treeSearchTimer = null; }

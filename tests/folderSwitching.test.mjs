@@ -1,4 +1,4 @@
-import { FileObservationRuntime } from '../src/files/FileObservation.ts';
+import { FileObservationRuntime, nodeObservationEnvironment } from '../src/files/FileObservation.ts';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -10,7 +10,7 @@ const tempDir = await mkdtemp(path.join(process.cwd(), 'tests', '.folder-switchi
 const bundlePath = path.join(tempDir, 'view.mjs');
 await build({
 	stdin: {
-		contents: `export { SourceObserverView } from './tests/helpers/viewAdapter.ts';`,
+		contents: `export { SourceObserverView } from './src/ui/view.ts';`,
 		resolveDir: process.cwd(),
 		sourcefile: 'folder-switching-test-entry.ts',
 	},
@@ -24,10 +24,10 @@ await build({
 		setup(buildApi) {
 			buildApi.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian-shim', namespace: 'folder-test' }));
 			buildApi.onLoad({ filter: /.*/, namespace: 'folder-test' }, () => ({ contents: `
-				export class ItemView {}
+				export class ItemView { app = {}; }
 				export class WorkspaceLeaf {}
 				export class Notice { constructor() {} }
-				export class Scope { constructor() {} register() {} }
+				export class Scope { constructor() {} register() {} unregister() {} }
 				export const Platform = { isMacOS: false };
 				export class Component { load() {} unload() {} }
 				export class Modal {}
@@ -133,7 +133,6 @@ function setupView(activePath, paths = [activePath]) {
 		setInterval() { return 1; },
 	};
 
-	const view = Object.create(SourceObserverView.prototype);
 	const plugin = {
   observations:new FileObservationRuntime(),
   search:{invalidate(root){harness.invalidated=root;},warm(root,include){harness.warmed.push([root,include]);return Promise.resolve();}},
@@ -145,7 +144,7 @@ function setupView(activePath, paths = [activePath]) {
   },
 		settings: {
 			openedFolderPaths: [...paths], lastOpenedPath: activePath,
-			includeWorktrees: false, showHidden: false, gitPanelHidden: false,
+			includeWorktrees: false, showHidden: false, gitPanelHidden: false, excludedFiles: [],
 			phpLsp: false, nodePath: '', intelephensePath: '', intelephenseLicence: '',
 		},
 		savedSettingsCount: 0,
@@ -178,21 +177,17 @@ function setupView(activePath, paths = [activePath]) {
 			this.state.active = structuredClone(tab);
 		},
 	};
+	const view = new SourceObserverView({}, plugin);
 	const fileTree = {
+		getRepositoryContexts() { return []; },
 		async refreshGitStatus() {},
 		async loadPath(root) { return harness.loadTree(root); },
 		async search() {}, async refresh() {}, setIncludeWorktrees() {}, setShowHidden() {}, dispose() {},
 	};
+	Object.assign(view.workspaceSession, { activeFolder: activePath, folders: [...paths] });
 	Object.assign(view, {
-		plugin,
 		app: { vault: { configDir: '.obsidian' } },
 		closed: false,
-		repoPath: activePath,
-		folderPaths: [...paths],
-		folderSessions: new Map(),
-		folderRequestId: 0,
-		gitRequestId: 0,
-		diffRequestId: 0,
 		codePane,
 		editorTabs,
 		fileTree,
@@ -202,26 +197,21 @@ function setupView(activePath, paths = [activePath]) {
 			clear() { this.cleared++; },
 		},
 		previewToggle: fakeElement(),
-		previewFiles: new Set(),
 		folderTabs: { setFolders() {}, dispose() {} },
 		pathLabel: fakeElement(),
-		changesContainer: fakeElement(),
-		changesCounts: fakeElement(),
-		gitSection: fakeElement(),
-		gitToggle: fakeElement(),
-		gitSplitter: fakeElement(),
 		treeSearchInput: fakeElement(),
-		changesSearchInput: fakeElement(),
-		changesQuery: '',
-		allChanges: [],
 		indexedWorktrees: [],
 		treeSearchTimer: null,
 		languageNavigation: null,
 		lspKey: '',
 		stopWatching() {},
-		startWatching() { harness.watchRoots.push(this.repoPath); },
+		startWatching() { harness.watchRoots.push(this.workspaceSession.activeFolder); },
 		syncNavigation() {},
 		registerInterval(id) { return id; },
+	});
+	Object.assign(view.changes, {
+		rows: fakeElement(), counts: fakeElement(), section: fakeElement(), toggle: fakeElement(),
+		splitter: fakeElement(), filter: fakeElement(), errorLabel: fakeElement(),
 	});
 	return { view, harness, codePane, editorTabs };
 }
@@ -229,59 +219,59 @@ function setupView(activePath, paths = [activePath]) {
 test('trash completion cleans active/saved tabs and recent files; delayed refresh does not change a new folder', async () => {
  const { view, harness, codePane, editorTabs } = setupView('/one', ['/one', '/two']);
  const deleted = '/one/delete.ts', kept = '/one/keep.ts';
- view.recentFiles = [deleted, kept];
+ view.workspaceSession.recents = [deleted, kept];
  const location = { filePath: deleted, pos: 1, scrollTop: 0 };
  const session = { tabs: { tabs: [{ filePath: deleted, kind: 'code' }, { filePath: kept, kind: 'code' }], active: { filePath: deleted, kind: 'code' } },
   editor: { currentPath: deleted, currentLocation: location, fileLocations: [location], history: [location], forwardHistory: [location] } };
- view.folderSessions.set('/one', session);
+ view.workspaceSession.sessions.set('/one', session);
  codePane.forgetFile = file => { harness.forgotten = file; };
  editorTabs.closeFile = file => { harness.closedFile = file; };
  editorTabs.state.active = { filePath: deleted, kind: 'diff' };
  const refresh = deferred(); let refreshes = 0, gitUpdates = 0;
  view.fileTree.refresh = () => { refreshes++; return refresh.promise; };
- view.setGitContext = () => { gitUpdates++; };
+ view.changes.select = () => { gitUpdates++; };
  const deletion = view.onPathDeleted(deleted, '/one');
  assert.equal(harness.invalidated, '/one');
  assert.equal(harness.forgotten, deleted); assert.equal(harness.closedFile, deleted);
- assert.equal(view.diffRequestId, 1); assert.equal(refreshes, 1);
- assert.deepEqual(view.recentFiles, [kept]);
+ assert.equal(view.workspaceSession.contentGeneration, 1); assert.equal(refreshes, 1);
+ assert.deepEqual(view.workspaceSession.recents, [kept]);
  assert.deepEqual(session.tabs, { tabs: [{ filePath: kept, kind: 'code' }], active: { filePath: kept, kind: 'code' } });
  assert.deepEqual(session.editor, { currentPath: null, currentLocation: null, fileLocations: [], history: [], forwardHistory: [] });
- view.repoPath = '/two'; refresh.resolve(); await deletion;
+ view.workspaceSession.activeFolder = '/two'; refresh.resolve(); await deletion;
  assert.equal(gitUpdates, 0);
 });
 
 test('trashing a folder closes tabs, history and folder tabs for everything inside it', async () => {
  const { view, codePane, editorTabs } = setupView('/one', ['/one', '/one/nested', '/two']);
- view.recentFiles = ['/one/gone/a.ts', '/one/gone-sibling.ts', '/one/keep.ts'];
- view.previewFiles = new Set(['/one/gone/readme.md', '/one/keep.md']);
+ view.workspaceSession.recents = ['/one/gone/a.ts', '/one/gone-sibling.ts', '/one/keep.ts'];
+ view.workspaceSession.previews = new Set(['/one/gone/readme.md', '/one/keep.md']);
  const location = (filePath) => ({ filePath, pos: 1, scrollTop: 0 });
  const session = { tabs: { tabs: [{ filePath: '/one/gone/a.ts', kind: 'code' }, { filePath: '/one/keep.ts', kind: 'code' }], active: { filePath: '/one/gone/a.ts', kind: 'code' } },
   editor: { currentPath: '/one/gone/a.ts', currentLocation: location('/one/gone/a.ts'), fileLocations: [location('/one/gone/a.ts'), location('/one/keep.ts')],
    history: [location('/one/gone/b.ts')], forwardHistory: [] } };
- view.folderSessions.set('/two', session);
+ view.workspaceSession.sessions.set('/two', session);
  const forgotten = [], closed = [];
  codePane.forgetFile = (target) => forgotten.push(target);
  editorTabs.closeFile = (target) => closed.push(target);
  editorTabs.state.active = { filePath: '/one/gone/a.ts', kind: 'code' };
- view.setGitContext = () => {};
+ view.changes.select = () => {};
  await view.onPathDeleted('/one/gone', '/one');
- assert.deepEqual(view.recentFiles, ['/one/gone-sibling.ts', '/one/keep.ts']);
- assert.deepEqual([...view.previewFiles], ['/one/keep.md']);
+ assert.deepEqual(view.workspaceSession.recents, ['/one/gone-sibling.ts', '/one/keep.ts']);
+ assert.deepEqual([...view.workspaceSession.previews], ['/one/keep.md']);
  assert.deepEqual(session.tabs, { tabs: [{ filePath: '/one/keep.ts', kind: 'code' }], active: { filePath: '/one/keep.ts', kind: 'code' } });
  assert.deepEqual(session.editor, { currentPath: null, currentLocation: null, fileLocations: [location('/one/keep.ts')], history: [], forwardHistory: [] });
  assert.deepEqual(forgotten, ['/one/gone']); assert.deepEqual(closed, ['/one/gone']);
- assert.equal(view.diffRequestId, 1);
- assert.deepEqual(view.folderPaths, ['/one', '/one/nested', '/two']);
+ assert.equal(view.workspaceSession.contentGeneration, 1);
+ assert.deepEqual(view.workspaceSession.folders, ['/one', '/one/nested', '/two']);
  await view.onPathDeleted('/one/nested', '/one');
- assert.deepEqual(view.folderPaths, ['/one', '/two']);
+ assert.deepEqual(view.workspaceSession.folders, ['/one', '/two']);
 });
 
 test('a created file opens after the tree refresh and is revealed; a folder is only revealed; a folder switch stops both', async () => {
  const { view, harness, codePane } = setupView('/one', ['/one', '/two']);
  const steps = [];
- view.recentFiles = [];
- view.setGitContext = () => {};
+ view.workspaceSession.recents = [];
+ view.changes.select = () => {};
  view.updatePreviewToggle = () => {};
  view.treeSearchInput.closest = () => null;
  view.fileTree.refresh = async () => { steps.push('refresh'); };
@@ -298,20 +288,20 @@ test('a created file opens after the tree refresh and is revealed; a folder is o
  const refresh = deferred();
  view.fileTree.refresh = () => { steps.push('refresh'); return refresh.promise; };
  const creation = view.onPathCreated('/one/Late.php', 'file', '/one');
- view.repoPath = '/two'; refresh.resolve(); await creation;
+ view.workspaceSession.activeFolder = '/two'; refresh.resolve(); await creation;
  assert.deepEqual(steps, ['refresh']);
  assert.deepEqual(codePane.opened, ['/one/src/New.php']);
 });
 
 test('trash completion refreshes Git from the surviving selection without cancelling an unrelated diff', async () => {
  const { view, editorTabs, codePane } = setupView('/one');
- view.recentFiles = []; codePane.forgetFile = () => {}; editorTabs.closeFile = () => {};
+ view.workspaceSession.recents = []; codePane.forgetFile = () => {}; editorTabs.closeFile = () => {};
  editorTabs.state.active = { filePath: '/one/keep.ts', kind: 'diff' };
  let selection;
- view.setGitContext = value => { selection = value; };
+ view.changes.select = value => { selection = value; };
  await view.onPathDeleted('/one/delete.ts', '/one');
  assert.deepEqual(selection, { path: '/one/keep.ts', isDirectory: false });
- assert.equal(view.diffRequestId, 0);
+ assert.equal(view.workspaceSession.contentGeneration, 0);
 });
 
 test('filesystem creation events refresh the active tree even in a non-Git folder', async (t) => {
@@ -320,12 +310,11 @@ test('filesystem creation events refresh the active tree even in a non-Git folde
 	globalThis.window.setTimeout = setTimeout;
 	globalThis.window.clearTimeout = clearTimeout;
 	view.stopWatching = () => SourceObserverView.prototype.stopWatching.call(view);
-	view.isRepo = false;
 	const refreshed = deferred();
-	view.fileTree.refresh = async () => refreshed.resolve(view.repoPath);
+	view.fileTree.refresh = async () => refreshed.resolve(view.workspaceSession.activeFolder);
 	t.after(() => view.stopWatching());
 	SourceObserverView.prototype.startWatching.call(view);
-	assert.ok(view.watchers.length > 0);
+	assert.ok(view.observation.watchers.length > 0);
 	// macOS subscribes to FSEvents asynchronously, especially while other test files build bundles.
 	if (process.platform === 'darwin') await new Promise(resolve => setTimeout(resolve, 100));
 	await mkdir(path.join(root, 'created-after-opening'));
@@ -341,10 +330,10 @@ test('Markdown preview toggles inside its code tab and is restored after a folde
 	const a = '/tmp/source-observer-folder-a', b = '/tmp/source-observer-folder-b';
 	const readme = `${a}/README.md`;
 	const { view, codePane, editorTabs } = setupView(a, [a, b]);
-	view.recentFiles = [];
+	view.workspaceSession.recents = [];
 	editorTabs.state = { tabs: [{ filePath: `${a}/A.php`, kind: 'code' }], active: { filePath: `${a}/A.php`, kind: 'code' } };
 	await view.toggleMarkdownPreview();
-	assert.equal(view.previewFiles.size, 0);
+	assert.equal(view.workspaceSession.previews.size, 0);
 	editorTabs.state = { tabs: [{ filePath: readme, kind: 'code' }], active: { filePath: readme, kind: 'code' } };
 	await view.toggleMarkdownPreview();
 	assert.deepEqual(view.markdownPreview.shown, [readme]);
@@ -356,7 +345,7 @@ test('Markdown preview toggles inside its code tab and is restored after a folde
 	assert.deepEqual(codePane.opened, []);
 	await view.toggleMarkdownPreview();
 	assert.deepEqual(codePane.opened, [readme]);
-	assert.equal(view.previewFiles.has(readme), false);
+	assert.equal(view.workspaceSession.previews.has(readme), false);
 });
 
 test('backup polling refreshes the tree and the open file when filesystem events are missed', async t => {
@@ -365,7 +354,10 @@ test('backup polling refreshes the tree and the open file when filesystem events
  view.stopWatching=()=>SourceObserverView.prototype.stopWatching.call(view);
  t.after(()=>view.stopWatching());
 	let poll;
-	globalThis.window.setInterval = callback => { poll = callback; return 1; };
+	const open = view.plugin.observations.open.bind(view.plugin.observations);
+	view.plugin.observations.open = (scope, callbacks) => open(scope, callbacks, {
+		...nodeObservationEnvironment, every(callback) { poll = callback; return () => {}; },
+	});
 	await view.activateFolder('/tmp/so-poll-b');
 	let refreshes = 0;
 	view.fileTree.refresh = async () => { refreshes++; };
@@ -380,11 +372,11 @@ test('choosing text in another folder switches sessions before opening the exact
 	const { view, codePane } = setupView(a, [a, b]);
 	codePane.state = { name: 'A', currentPath: `${a}/A.php`, location: { line: 19, column: 8 } };
 	const visits = [];
-	codePane.openAt = async (filePath, line, column) => { visits.push({ root: view.repoPath, filePath, line, column }); };
+	codePane.openAt = async (filePath, line, column) => { visits.push({ root: view.workspaceSession.activeFolder, filePath, line, column }); };
 	codePane.focus = () => { visits.push('focused'); };
 	await view.openSearchResult({ rootPath: b, filePath: `${b}/B.php`, line: 37, column: 11 });
 	assert.deepEqual(visits, [{ root: b, filePath: `${b}/B.php`, line: 37, column: 11 }, 'focused']);
-	assert.equal(view.folderSessions.get(a).editor.location.line, 19);
+	assert.equal(view.workspaceSession.sessions.get(a).editor.location.line, 19);
 });
 
 test('a cancelled folder activation cannot open its stale result after the user switches elsewhere', async () => {
@@ -400,7 +392,7 @@ test('a cancelled folder activation cannot open its stale result after the user 
 	pending.resolve([]);
 	await opening;
 	assert.deepEqual(visits, []);
-	assert.equal(view.repoPath, a);
+	assert.equal(view.workspaceSession.activeFolder, a);
 });
 
 test('a late result open cannot steal focus after switching folder sessions', async () => {
@@ -427,27 +419,27 @@ test('folder switches preserve and restore independent tabs, editor cursor and f
 		active: { filePath: `${a}/src/A.php`, kind: 'code' },
 	};
 	view.treeSearchInput.value = 'tree-A';
-	view.changesQuery = 'changes-A';
+	view.changes.filter.value = 'changes-A';
 
 	await view.activateFolder(b);
-	assert.equal(view.repoPath, b);
+	assert.equal(view.workspaceSession.activeFolder, b);
 	assert.deepEqual(harness.warmed.at(-1), [b, false]);
-	assert.equal(view.folderSessions.get(a).editor.location.line, 19);
-	assert.equal(view.folderSessions.get(a).tabs.active.kind, 'code');
-	assert.equal(view.folderSessions.get(a).treeQuery, 'tree-A');
-	assert.equal(view.folderSessions.get(a).changesQuery, 'changes-A');
+	assert.equal(view.workspaceSession.sessions.get(a).editor.location.line, 19);
+	assert.equal(view.workspaceSession.sessions.get(a).tabs.active.kind, 'code');
+	assert.equal(view.workspaceSession.sessions.get(a).treeQuery, 'tree-A');
+	assert.equal(view.workspaceSession.sessions.get(a).changesQuery, 'changes-A');
 
 	codePane.state = { name: 'B', currentPath: `${b}/lib/B.php`, location: { line: 4, column: 2, scrollTop: 91 } };
 	editorTabs.state = { tabs: [{ filePath: `${b}/lib/B.php`, kind: 'code' }], active: { filePath: `${b}/lib/B.php`, kind: 'code' } };
 	view.treeSearchInput.value = 'tree-B';
-	view.changesQuery = 'changes-B';
+	view.changes.filter.value = 'changes-B';
 
 	await view.activateFolder(a);
 	assert.deepEqual(codePane.state, { name: 'A', currentPath: `${a}/src/A.php`, location: { line: 19, column: 8, scrollTop: 413 } });
 	assert.equal(editorTabs.getActive().filePath, `${a}/src/A.php`);
 	assert.deepEqual(harness.warmed.at(-1), [a, false]);
 	assert.equal(view.treeSearchInput.value, 'tree-A');
-	assert.equal(view.changesQuery, 'changes-A');
+	assert.equal(view.changes.filter.value, 'changes-A');
 	assert.deepEqual(view.plugin.settings.openedFolderPaths, [a, b]);
 	assert.equal(view.plugin.settings.lastOpenedPath, a);
 });
@@ -463,14 +455,14 @@ test('late folder-tree callback after rapid A to B to A cannot replace the activ
 
 	const switchToB = view.activateFolder(b);
 	await new Promise(resolve => setImmediate(resolve)); // Drain preparation without resolving the deferred tree/worktree IO.
-	assert.equal(view.repoPath, b);
+	assert.equal(view.workspaceSession.activeFolder, b);
 	const switchToA = view.activateFolder(a);
 	await switchToA;
 	lateWorktrees.resolve(['/tmp/worktrees/b']);
 	lateTree.resolve();
 	await switchToB;
 
-	assert.equal(view.repoPath, a);
+	assert.equal(view.workspaceSession.activeFolder, a);
 	assert.notEqual(codePane.state.name, 'B');
 	assert.equal(harness.watchRoots.includes(b), false);
 	assert.equal(harness.watchRoots.at(-1), a);
@@ -490,15 +482,15 @@ test('late Git refresh from a deactivated folder cannot replace active changes o
 	while (!harness.gitStarted.includes(b)) await new Promise((resolve) => setImmediate(resolve));
 	const switchToA = view.activateFolder(a);
 	await switchToA;
-	const changesFromA = view.allChanges;
+	const changesFromA = view.changes.snapshot;
 	lateGit.resolve(true);
 	await new Promise((resolve) => setImmediate(resolve));
 	lateChanges.resolve([{ file: 'stale-from-b.php', code: 'M' }]);
 	await switchToB;
 
-	assert.equal(view.repoPath, a);
-	assert.deepEqual(view.allChanges, changesFromA);
-	assert.equal(view.allChanges.some(({ file }) => file === 'stale-from-b.php'), false);
+	assert.equal(view.workspaceSession.activeFolder, a);
+	assert.deepEqual(view.changes.snapshot, changesFromA);
+	assert.equal(view.changes.snapshot.some(({ file }) => file === 'stale-from-b.php'), false);
 	assert.equal(harness.watchRoots.includes(b), false);
 	assert.equal(harness.watchRoots.at(-1), a);
 });
@@ -507,8 +499,8 @@ test('closing the final folder clears persisted folder selection', async () => {
 	const a = '/tmp/source-observer-close-last';
 	const { view, codePane } = setupView(a, [a]);
 	await view.closeFolder(a);
-	assert.deepEqual(view.folderPaths, []);
-	assert.equal(view.repoPath, '');
+	assert.deepEqual(view.workspaceSession.folders, []);
+	assert.equal(view.workspaceSession.activeFolder, '');
 	assert.deepEqual(view.plugin.settings.openedFolderPaths, []);
 	assert.equal(view.plugin.settings.lastOpenedPath, '');
 	assert.ok(view.plugin.savedSettingsCount > 0);
@@ -544,30 +536,30 @@ test('Changes and its divider are hidden outside Git and resolve the selected ne
  const parent = '/tmp/workspace', nested = '/tmp/workspace/project';
  const { view, harness } = setupView(parent);
  harness.gitResult.set(parent, { promise: Promise.resolve(false) });
- await view.refreshChanges();
- assert.equal(view.gitSection.hidden, true);
- assert.equal(view.gitSplitter.hidden, true);
- view.gitContext = { path: nested, isDirectory: true };
- await view.refreshChanges();
- assert.equal(view.gitSection.hidden, false);
- assert.equal(view.gitSplitter.hidden, false);
+ await view.changes.refresh();
+ assert.equal(view.changes.section.hidden, true);
+ assert.equal(view.changes.splitter.hidden, true);
+ view.changes.selection = { path: nested, isDirectory: true };
+ await view.changes.refresh();
+ assert.equal(view.changes.section.hidden, false);
+ assert.equal(view.changes.splitter.hidden, false);
  assert.equal(harness.changesRoot, nested);
- view.gitContext = { path: parent, isDirectory: true };
- await view.refreshChanges();
- assert.equal(view.gitSection.hidden, true);
- assert.equal(view.gitSplitter.hidden, true);
+ view.changes.selection = { path: parent, isDirectory: true };
+ await view.changes.refresh();
+ assert.equal(view.changes.section.hidden, true);
+ assert.equal(view.changes.splitter.hidden, true);
 });
 test('late nested Git status cannot show Changes for a newer non-Git selection', async () => {
  const parent = '/tmp/workspace', nested = '/tmp/workspace/project';
  const { view, harness } = setupView(parent);
  const late = deferred(); harness.gitResult.set(nested, late);
- view.gitContext = { path: nested, isDirectory: true };
- const pending = view.refreshChanges();
+ view.changes.selection = { path: nested, isDirectory: true };
+ const pending = view.changes.refresh();
  harness.gitResult.set(parent, { promise: Promise.resolve(false) });
- view.gitContext = { path: parent, isDirectory: true };
- await view.refreshChanges(); late.resolve(true); await pending;
- assert.equal(view.gitSection.hidden, true);
- assert.equal(view.gitRoot, '');
+ view.changes.selection = { path: parent, isDirectory: true };
+ await view.changes.refresh(); late.resolve(true); await pending;
+ assert.equal(view.changes.section.hidden, true);
+ assert.equal(view.changes.root, '');
 });
 
 test('file and folder selections keep Changes visible and preserve rows, badges and scroll when status is unchanged', async () => {
@@ -575,68 +567,68 @@ test('file and folder selections keep Changes visible and preserve rows, badges 
 	const { view, harness } = setupView(root);
 	const changes = [{ file: 'src/Changed.php', code: ' M' }];
 	harness.changedResult.set(root, { promise: Promise.resolve(changes) });
-	await view.refreshChanges();
-	const row = view.changesContainer.children[0], badge = view.changesCounts.children[0];
-	view.changesContainer.scrollTop = 137;
+	await view.changes.refresh();
+	const row = view.changes.rows.children[0], badge = view.changes.counts.children[0];
+	view.changes.rows.scrollTop = 137;
 	for (const context of [{ path: '/project/src', isDirectory: true }, { path: '/project/src/Changed.php', isDirectory: false }]) {
 		const pending = deferred();
 		harness.gitRoots.set(context.path, root);
 		harness.gitResult.set(context.path, pending);
-		view.setGitContext(context);
-		assert.equal(view.gitSection.hidden, false, 'Changes must stay visible during root resolution');
-		assert.equal(view.gitSplitter.hidden, false);
-		assert.equal(view.changesContainer.children[0], row);
+		view.changes.select(context);
+		assert.equal(view.changes.section.hidden, false, 'Changes must stay visible during root resolution');
+		assert.equal(view.changes.splitter.hidden, false);
+		assert.equal(view.changes.rows.children[0], row);
 		harness.changedResult.set(root, { promise: Promise.resolve(changes.map(change => ({ ...change }))) });
 		pending.resolve(true);
 		await new Promise(resolve => setImmediate(resolve));
-		assert.equal(view.changesContainer.children[0], row);
-		assert.equal(view.changesCounts.children[0], badge);
-		assert.equal(view.changesContainer.scrollTop, 137);
+		assert.equal(view.changes.rows.children[0], row);
+		assert.equal(view.changes.counts.children[0], badge);
+		assert.equal(view.changes.rows.scrollTop, 137);
 	}
-	await view.refreshChanges(); // Background polling and manual refresh use the same path.
-	assert.equal(view.changesContainer.children[0], row);
-	assert.equal(view.changesContainer.emptyCalls, 1);
-	assert.equal(view.changesCounts.emptyCalls, 1);
+	await view.changes.refresh(); // Background polling and manual refresh use the same path.
+	assert.equal(view.changes.rows.children[0], row);
+	assert.equal(view.changes.rows.emptyCalls, 1);
+	assert.equal(view.changes.counts.emptyCalls, 1);
 });
 
 test('Changes applies real status updates and replaces identical rows when their repository changes', async () => {
 	const { view, harness } = setupView('/workspace');
 	const changes = [{ file: 'Changed.php', code: ' M' }];
 	harness.changedResult.set('/workspace', { promise: Promise.resolve(changes) });
-	await view.refreshChanges();
-	const firstRow = view.changesContainer.children[0];
+	await view.changes.refresh();
+	const firstRow = view.changes.rows.children[0];
 	harness.changedResult.set('/workspace', { promise: Promise.resolve([{ file: 'Changed.php', code: 'A ' }]) });
-	await view.refreshChanges();
-	assert.notEqual(view.changesContainer.children[0], firstRow);
-	assert.equal(view.allChanges[0].code, 'A ');
-	const updatedRow = view.changesContainer.children[0];
-	view.gitContext = { path: '/workspace/nested', isDirectory: true };
+	await view.changes.refresh();
+	assert.notEqual(view.changes.rows.children[0], firstRow);
+	assert.equal(view.changes.snapshot[0].code, 'A ');
+	const updatedRow = view.changes.rows.children[0];
+	view.changes.selection = { path: '/workspace/nested', isDirectory: true };
 	harness.changedResult.set('/workspace/nested', { promise: Promise.resolve([{ file: 'Changed.php', code: 'A ' }]) });
-	await view.refreshChanges();
-	assert.equal(view.gitRoot, '/workspace/nested');
-	assert.notEqual(view.changesContainer.children[0], updatedRow, 'Row clicks must use the new repository');
+	await view.changes.refresh();
+	assert.equal(view.changes.root, '/workspace/nested');
+	assert.notEqual(view.changes.rows.children[0], updatedRow, 'Row clicks must use the new repository');
 	harness.changedResult.set('/workspace/nested', { promise: Promise.resolve([]) });
-	await view.refreshChanges();
-	assert.deepEqual(view.allChanges, []);
-	assert.equal(view.changesCounts.children.length, 0);
+	await view.changes.refresh();
+	assert.deepEqual(view.changes.snapshot, []);
+	assert.equal(view.changes.counts.children.length, 0);
 });
 
 test('late status from an earlier selection cannot overwrite the latest repository', async () => {
 	const { view, harness } = setupView('/workspace');
-	await view.refreshChanges();
+	await view.changes.refresh();
 	const late = deferred();
 	harness.changedResult.set('/workspace/old', late);
-	view.setGitContext({ path: '/workspace/old', isDirectory: true });
+	view.changes.select({ path: '/workspace/old', isDirectory: true });
 	await new Promise(resolve => setImmediate(resolve));
 	harness.changedResult.set('/workspace/new', { promise: Promise.resolve([{ file: 'New.php', code: '??' }]) });
-	view.setGitContext({ path: '/workspace/new', isDirectory: true });
+	view.changes.select({ path: '/workspace/new', isDirectory: true });
 	await new Promise(resolve => setImmediate(resolve));
-	const currentRow = view.changesContainer.children[0];
+	const currentRow = view.changes.rows.children[0];
 	late.resolve([{ file: 'Old.php', code: ' M' }]);
 	await new Promise(resolve => setImmediate(resolve));
-	assert.equal(view.gitRoot, '/workspace/new');
-	assert.deepEqual(view.allChanges, [{ file: 'New.php', code: '??' }]);
-	assert.equal(view.changesContainer.children[0], currentRow);
+	assert.equal(view.changes.root, '/workspace/new');
+	assert.deepEqual(view.changes.snapshot, [{ file: 'New.php', code: '??' }]);
+	assert.equal(view.changes.rows.children[0], currentRow);
 });
 
 test('changing enabled languages replaces navigation and clears search-only clients', () => {
@@ -672,23 +664,46 @@ test('changing enabled languages replaces navigation and clears search-only clie
 test('blocked folder close retains the active folder, saved sessions and persisted settings', async () => {
  const {view,codePane}=setupView('/one',['/one','/two']);
  const session={editor:codePane.captureSession(),tabs:{tabs:[],active:null},search:{query:'kept'},treeQuery:'a',changesQuery:'b'};
- view.folderSessions.set('/one',session);codePane.prepareToLeave=async()=>false;
+ view.workspaceSession.sessions.set('/one',session);codePane.prepareToLeave=async()=>false;
  await view.closeFolder('/one');
- assert.equal(view.repoPath,'/one');assert.deepEqual(view.folderPaths,['/one','/two']);
- assert.equal(view.folderSessions.get('/one'),session);assert.equal(view.plugin.savedSettingsCount,0);
+ assert.equal(view.workspaceSession.activeFolder,'/one');assert.deepEqual(view.workspaceSession.folders,['/one','/two']);
+ assert.equal(view.workspaceSession.sessions.get('/one'),session);assert.equal(view.plugin.savedSettingsCount,0);
 });
 
 test('blocked Markdown preview leaves the source mode and rendered editor unchanged', async () => {
  const {view,codePane}=setupView('/one');
  view.editorTabs.show({filePath:'/one/note.md',kind:'code'});codePane.prepareToLeave=async()=>false;
- await view.toggleMarkdownPreview();assert.equal(view.previewFiles.has('/one/note.md'),false);
+ await view.toggleMarkdownPreview();assert.equal(view.workspaceSession.previews.has('/one/note.md'),false);
  assert.deepEqual(view.markdownPreview.shown,[]);
 });
 
 test('a Git status error retains rows and counts from the same repository and recovers without flicker',async()=>{
  const {view,harness}=setupView('/one');harness.changedResult.set('/one',{promise:Promise.resolve([{code:' M',file:'keep.ts'}])});
- await view.refreshChanges();const rows=view.changesContainer.emptyCalls,changes=view.allChanges,context={root:'/one',gitDir:'/one/.git',commonDir:'/one/.git'};
+ await view.changes.refresh();const rows=view.changes.rows.emptyCalls,changes=view.changes.snapshot,context={root:'/one',gitDir:'/one/.git',commonDir:'/one/.git'};
  const read=view.plugin.repositories.read;view.plugin.repositories.read=async()=>({state:'error',context,error:'index unavailable',lastGood:{state:'ready',context,revision:1,changes}});
- await view.refreshChanges();assert.equal(view.gitError,'index unavailable');assert.equal(view.changesContainer.emptyCalls,rows);assert.equal(view.allChanges,changes);assert.equal(view.gitSection.hidden,false);
- view.plugin.repositories.read=read;await view.refreshChanges();assert.equal(view.gitError,null);assert.equal(view.changesContainer.emptyCalls,rows);
+ await view.changes.refresh();assert.equal(view.changes.error,'index unavailable');assert.equal(view.changes.rows.emptyCalls,rows);assert.equal(view.changes.snapshot,changes);assert.equal(view.changes.section.hidden,false);
+ view.plugin.repositories.read=read;await view.changes.refresh();assert.equal(view.changes.error,null);assert.equal(view.changes.rows.emptyCalls,rows);
+});
+
+test('view commands preserve palette IDs, toolbar order and searchable actions', () => {
+	const commands = SourceObserverView.commands;
+	assert.equal(new Set(commands.map(c => c.id)).size, commands.length);
+	assert.deepEqual(commands.filter(c => c.palette).map(c => c.id).sort(), [
+		'document-symbols', 'open-folders', 'quick-open', 'restart-php-navigation',
+		'search-everywhere', 'search-in-files', 'workspace-symbols',
+	]);
+	assert.deepEqual(commands.filter(c => c.icon).map(c => c.icon), [
+		'folder-plus', 'arrow-left', 'arrow-right', 'search', 'search-code', 'file-search',
+		'locate-fixed', 'list-tree', 'shapes', 'corner-down-right', 'list',
+	]);
+	assert.deepEqual(commands.filter(c => c.actionOrder).sort((a, b) => a.actionOrder - b.actionOrder).map(c => c.id), [
+		'quick-open', 'locate-current-file', 'search-in-files', 'document-symbols',
+		'workspace-symbols', 'restart-php-navigation', 'back', 'forward',
+	]);
+	const { view } = setupView('/one');
+	const calls = [];
+	view.openSearchEverywhere = tab => calls.push(tab);
+	view.codePane.goBack = () => calls.push('back');
+	for (const id of ['quick-open', 'workspace-symbols', 'back']) commands.find(c => c.id === id).run(view);
+	assert.deepEqual(calls, ['files', 'symbols', 'back']);
 });
