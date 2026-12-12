@@ -1,6 +1,17 @@
 import path from 'node:path';
 import ts from 'typescript';
-const core=new Set(['app','workspace','documents','files','git','search','language']);
+// Allowed imports between public core modules, including type-only dependencies.
+// A new edge is an explicit architecture decision, even if it introduces no cycle.
+const dependencies = {
+ documents: [],
+ files: ['documents'],
+ workspace: ['files'],
+ git: ['files'],
+ language: ['files', 'git'],
+ search: ['files', 'git', 'language'],
+ app: ['files', 'workspace'],
+};
+const core = new Set(Object.keys(dependencies));
 const hostModules=new Set(['ui','obsidian','desktop']);
 const forbiddenTypes=new Set(['HTMLElement','SVGElement','Document','Window','Element','Node','Event','KeyboardEvent','MouseEvent','EditorView','EditorState']);
 /** Analyze actual TS module resolution, including type dependencies and literal runtime loaders. */
@@ -18,6 +29,9 @@ export function moduleViolations(root,sources){
    if(!target){error(`unresolved import ${spec}`);return;}
    const other=moduleOf(target);edges.push(target);
    if(path.dirname(file)!==root&&module!==other&&path.basename(target)!=='index.ts')error(`deep import ${spec}`);
+   if(core.has(module) && core.has(other) && module !== other && !dependencies[module].includes(other)) {
+    error(`unexpected core dependency ${module} -> ${other}`);
+   }
    if(core.has(module)&&hostModules.has(other))error(`core depends on ${other}`);
    if(module==='desktop'&&['ui','obsidian'].includes(other))error(`desktop depends on ${other}`);
    if(other==='main.ts')error('composition root imported');

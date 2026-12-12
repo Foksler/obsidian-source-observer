@@ -24,3 +24,11 @@ test('host packages, DOM types, browser globals and computed loaders cannot ente
  const errors=moduleViolations(root,fixture({'app/Scenario.ts':"import 'obsidian';type View=HTMLElement;globalThis.document;require(runtimeModule);"}));
  for(const category of ['host import','DOM/editor type','browser global','computed module dependency'])assert.ok(errors.some(error=>error.includes(category)),category);
 });
+
+test('a public import must respect core dependency direction even without a cycle', () => {
+	const errors = moduleViolations(root, fixture({
+		'files/Scope.ts': "import type { Branch } from '../git/index.ts';",
+		'git/index.ts': 'export type Branch = string;',
+	}));
+	assert.ok(errors.some(error => error.includes('unexpected core dependency files -> git')));
+});
