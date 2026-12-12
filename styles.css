@@ -665,3 +665,44 @@
 .so-name-modal .so-name-location { margin-top: 0; color: var(--text-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
 .so-name-modal .so-name-input { width: 100%; }
 .so-name-modal .so-name-error { margin-top: 6px; color: var(--text-error); font-size: var(--font-ui-small); }
+
+/* CodeMirror places this chooser above or below the symbol within the editor. */
+.so-root .cm-tooltip.so-symbol-popup {
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: var(--so-popup-width);
+	max-width: calc(100% - 16px);
+	max-height: min(320px, 45vh);
+	overflow: hidden;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: 8px;
+	box-shadow: var(--shadow-l);
+	font: var(--font-ui-small)/1.5 var(--font-interface);
+	z-index: 20;
+}
+.so-symbol-heading {
+	padding: 6px 12px;
+	background: var(--background-secondary);
+	border-bottom: 1px solid var(--background-modifier-border);
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.so-symbol-list { overflow: auto; overscroll-behavior: contain; outline: none; padding: 4px; }
+.so-symbol-row {
+	display: grid;
+	grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+	gap: 12px;
+	padding: 4px 8px;
+	border-radius: 4px;
+	cursor: pointer;
+}
+.so-symbol-row[aria-selected="true"] { background: var(--background-modifier-hover); }
+.so-symbol-file, .so-symbol-code { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.so-symbol-file { color: var(--text-muted); direction: rtl; text-align: left; }
+.so-symbol-code { font-family: var(--font-monospace); }
+.so-symbol-code strong { color: var(--text-accent); font-weight: 700; }
