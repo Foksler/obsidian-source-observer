@@ -221,3 +221,28 @@ test('regex errors preserve matching file results and a failed folder preserves 
 	assert.equal(mixed.get('text').results.length, 2);
 	assert.match(mixed.get('text').error, /missing/);
 });
+
+test('symbol results respect worktrees even when a server returns declarations from another checkout', async t => {
+	const context = await fixture(t);
+	const tree = path.join(context.root, 'nested', 'copy');
+	await mkdir(tree, {recursive:true});
+	await writeFile(path.join(tree,'.git'), 'gitdir: ../../../.git/worktrees/topic\n');
+	context.symbols = async () => [symbol(tree,'Dashboard',5), symbol(path.join(context.root,'worktrees','branch'),'Dashboard',5)];
+	assert.equal((await batches(context, 'symbols', 'Dashboard')).get('symbols').total, 0);
+	context.includeWorktrees = true;
+	assert.equal((await batches(context, 'symbols', 'Dashboard')).get('symbols').total, 2);
+});
+
+test('opt-in text preview is replaced by a complete exact batch', async t => {
+	const context = await fixture(t);
+	const delivered = [];
+	await searchEverywhere({ ...context, previewText: true }, 'text', 'needle', {}, new AbortController().signal,
+		batch => delivered.push(batch));
+	assert.equal(delivered.at(-1).total, 3);
+	assert.ok(!delivered.at(-1).pending);
+	for (const early of delivered.slice(0, -1)) {
+		assert.ok(early.pending);
+		assert.equal(early.total, undefined);
+		assert.ok(early.results.length);
+	}
+});

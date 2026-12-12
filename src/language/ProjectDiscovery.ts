@@ -1,4 +1,4 @@
-import { findLanguageWorktrees as findRegisteredWorktrees } from '../git/index.ts';
+import { findLanguageWorktrees as findRegisteredWorktrees, isLinkedWorktree } from '../git/index.ts';
 export { findLanguageWorktrees as findRegisteredWorktrees } from '../git/index.ts';
 import { FILE_POLICY_PROFILES } from '../files/index.ts';
 import { existsSync, realpathSync } from 'fs';
@@ -62,17 +62,17 @@ export async function findWorkspaceProjectRoots(root: string, markers: string[],
 	supportedFile?: (file: string) => boolean): Promise<string[]> {
 	const workspaceRoot = path.resolve(root);
 	if (markers.some((marker) => existsSync(path.join(workspaceRoot, marker)))) return [workspaceRoot];
-	const registered = includeWorktrees ? [] : await findRegisteredWorktrees(workspaceRoot);
 	const results: string[] = [];
 	let visited = 0;
 	let hasLooseFiles = false;
 
 	const walk = async (directory: string, depth: number): Promise<void> => {
 		if (visited >= MAX_DIRECTORIES || results.length >= MAX_PROJECTS || depth > MAX_DEPTH) return;
-		if (!includeWorktrees && registered.some((worktree) => isWithin(workspaceRoot, worktree) && isWithin(worktree, directory))) return;
 		visited++;
 		let entries;
 		try { entries = await fsp.readdir(directory, { withFileTypes: true }); } catch { return; }
+		if (!includeWorktrees && depth && entries.some(e => e.name === '.git' && e.isFile())
+			&& await isLinkedWorktree(directory, true)) return;
 		if (supportedFile && entries.some((entry) => entry.isFile() && supportedFile(path.join(directory, entry.name)))) hasLooseFiles = true;
 		if (entries.some((entry) => entry.isFile() && markers.includes(entry.name))) {
 			results.push(directory);

@@ -4,6 +4,7 @@ import { SEARCH_TABS, SEARCH_TAB_LABELS, type EverywhereBatch, type EverywhereRe
 
 /** A loaded page and an exact total are different things; expose both. */
 export function batchSummary(batch: EverywhereBatch): string {
+	if (batch.pending) return 'Counting text matches…';
 	const shown = batch.results.length;
 	const count = batch.total === undefined ? `${shown}${batch.truncated ? '+' : ''}` : String(batch.total);
 	const label = batch.category === 'text' ? `text matches${batch.fileCount === undefined ? '' : ` in ${batch.fileCount} files`}`

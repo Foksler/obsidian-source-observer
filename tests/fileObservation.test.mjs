@@ -71,3 +71,17 @@ test('retargeting a displayed root alias releases old handles and pending signal
  await rm(alias);await symlink(second,alias);f.observation.updateScope(scope(alias));assert.equal(old.closed,true);assert.notEqual(f.watches.at(-1),old);
  old.changed('rename','late.ts');f.advance(800);assert.equal(f.calls.paths,0);assert.equal(f.calls.git,0);f.observation.dispose();
 });
+
+test('ignored checkout churn and Git index writes do not evict workspace topology',()=>{
+ const f=fixture(),watch=f.watches[0];
+ f.observation.updateScope(new FileScope('/project',{showHidden:true,includeWorktrees:false,excludedFiles:[],worktreeRoots:['/project/deep/copy']}));
+ watch.changed('rename','deep/copy/build/new.js');
+ watch.changed('change','app/.worktrees/branch/file.ts');
+ f.advance(1000);
+ assert.equal(f.calls.paths,0);assert.equal(f.calls.git,0);
+ watch.changed('rename','src/.git/index.lock');
+ assert.equal(f.calls.invalidations.at(-1).topology,false);
+ watch.changed('rename','deep/copy/.git');
+ assert.equal(f.calls.invalidations.at(-1).topology,true);
+ f.observation.dispose();
+});

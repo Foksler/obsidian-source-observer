@@ -3,7 +3,7 @@ import * as path from 'path';
 import { promises as fs } from 'fs';
 import { fileURLToPath } from 'url';
 import { createFileMatcher } from './fileSearchMatching.ts';
-import { type SearchOptions } from './searchEngine.ts';
+import { type SearchMatch, type SearchOptions } from './searchEngine.ts';
 import { containsFile, searchRoots } from '../files/index.ts';
 import { isExcludedFile } from '../files/index.ts';
 import type { LspSymbol } from '../language/index.ts';
@@ -27,6 +27,9 @@ export interface EverywhereResult {
 }
 export interface EverywhereContext {
  search: SearchRuntime;
+	/** Let filenames publish immediately while expensive providers wait for typing to settle. */
+	providersReady?: Promise<void>;
+	previewText?: boolean;
 	root: string;
 	roots?: string[];
 	includeWorktrees: boolean;
@@ -41,6 +44,7 @@ export interface EverywhereBatch {
 	total?: number;
 	fileCount?: number;
 	truncated?: boolean;
+	pending?: boolean;
 	error?: string;
 }
 
@@ -128,6 +132,10 @@ export async function searchEverywhere(context: EverywhereContext, tab: SearchTa
 	const run = (category: EverywhereBatch['category'], search: () => Promise<Omit<EverywhereBatch, 'category'>>) => {
 		tasks.push((async () => {
 			try {
+				if (tab === 'all' && (category === 'symbols' || category === 'text') && context.providersReady) {
+					await context.providersReady;
+					if (signal.aborted) return;
+				}
 				const batch = await search();
 				if (!signal.aborted) publish({ category, ...batch });
 			} catch (error) {
@@ -138,14 +146,18 @@ export async function searchEverywhere(context: EverywhereContext, tab: SearchTa
 	if (signal.aborted) { for (const session of sessions.values()) session?.dispose(); return; }
 	if (tab === 'all' || tab === 'files') run('files', async () => {
 		const batch = await scoped(async (root) => {
-			const worktreeRoots = await (sessions.get(root)!.worktreeRoots());
-			if (!query.trim() && tab === 'all') return { results: await recentResults({ ...context, root }, worktreeRoots, signal, excluded) };
+			if (!query.trim() && tab === 'all') {
+				const worktreeRoots = await sessions.get(root)!.worktreeRoots();
+				return { results: await recentResults({ ...context, root }, worktreeRoots, signal, excluded) };
+			}
 			const result = await sessions.get(root)!.files({matchMode:'fuzzy',limit});
 			return { results: result.files.map((file) => fileResult(root, file)), total: result.total, truncated: result.truncated };
 		});
 		const match = createFileMatcher(query);
-		if (query.trim()) batch.results.sort((a, b) => (match(path.relative(b.rootPath!, b.filePath!)) ?? 0)
-			- (match(path.relative(a.rootPath!, a.filePath!)) ?? 0) || a.detail.localeCompare(b.detail));
+		if (query.trim()) {
+			const scores = new Map(batch.results.map(file => [file, match(path.relative(file.rootPath!, file.filePath!)) ?? 0]));
+			batch.results.sort((a, b) => scores.get(b)! - scores.get(a)! || a.detail.localeCompare(b.detail));
+		}
 		return { ...batch, results: batch.results.slice(0, limit), truncated: batch.truncated || batch.results.length > limit };
 	});
 	if (tab === 'actions' || (tab === 'all' && query.trim())) run('actions', async () => {
@@ -157,10 +169,12 @@ export async function searchEverywhere(context: EverywhereContext, tab: SearchTa
 	if (context.symbols && (tab === 'classes' || tab === 'symbols' || (tab === 'all' && query.trim()))) {
 		run(tab === 'classes' ? 'classes' : 'symbols', async () => {
 			const batch = await scoped(async (root) => {
-				const symbols = await context.symbols!(query, root);
+				const [symbols, trees] = await Promise.all([context.symbols!(query, root), sessions.get(root)!.worktreeRoots()]);
 				const results = symbolResults(root, symbols, query, tab === 'classes').filter((result) => {
 					const relative = path.relative(root, result.filePath!);
 					const parts = relative.split(path.sep);
+					if (!context.includeWorktrees && (parts.some(name => name === 'worktrees' || name === '.worktrees')
+						|| trees.some(tree => containsFile(tree, result.filePath!)))) return false;
 					return containsFile(root, result.filePath!) && (context.showHidden || !parts.some((part) => part.startsWith('.')))
 						&& !(excluded ? excluded.matches(parts.join('/')) : isExcludedFile(parts.join('/')));
 				});
@@ -173,13 +187,16 @@ export async function searchEverywhere(context: EverywhereContext, tab: SearchTa
 	}
 	if (query.length && (tab === 'all' || tab === 'text')) run('text', async () => {
 		const batch = await scoped(async (root) => {
-			const page = await sessions.get(root)!.page(limit);
-			const results = page.matches.map((match): EverywhereResult => ({
+			const textResult = (match: SearchMatch): EverywhereResult => ({
 				id: `text:${match.filePath}:${match.line}:${match.column}`, category: 'text',
 				name: match.text, detail: `${path.relative(root, match.filePath)}:${match.line}:${match.column}`,
 				filePath: match.filePath, rootPath: root, line: match.line, column: match.column,
-			}));
-			return { results, total: page.totalMatches, fileCount: page.totalFiles };
+			});
+			const preview = context.previewText && roots.length === 1 ? (matches: SearchMatch[]) => {
+				if (!signal.aborted) publish({ category: 'text', results: matches.map(textResult), pending: true });
+			} : undefined;
+			const page = await sessions.get(root)!.page(limit, 0, undefined, preview);
+			return { results: page.matches.map(textResult), total: page.totalMatches, fileCount: page.totalFiles };
 		});
 		return { ...batch, results: batch.results.slice(0, limit), truncated: (batch.total ?? 0) > limit };
 	});

@@ -70,3 +70,15 @@ test('optimized matching preserves original scores for boundaries, Unicode, dire
 		assert.equal(match(file, file.toLowerCase()), score);
 	}
 });
+
+test('indexed filename and directory scores agree with the reference matcher across repeated fields', async () => {
+	const { indexFileNames, indexedMatcher } = await import('../src/search/fileSearchMatching.ts');
+	const paths = ['.hidden', 'a/b/c/FooBar.vue', 'ab/c/foo.txt', 'src/foo/FooBar.vue', 'src/foo/Bar.php',
+		'İ/данные/😀Data.php', 'ΣΟΣ/Σ.ΣΣ', 'src\\old\\FooBar.vue', 'a'.repeat(8192) + '/Bar.php',
+		...Array.from({ length: 2000 }, (_, i) => `app/${i % 7}/Http/Controllers/Stats${i % 18}.php`)].sort();
+	const index = indexFileNames(paths);
+	for (const query of ['.', 'bar', 'fb', 'abc', 'foo bar', 'foo/foo', 'i', 'i̇', 'σ', 'ς', '😀da', 'http stts', 'app php', 's', 'a b c d e', '/']) {
+		const reference = createFileMatcher(query), score = indexedMatcher(index, query);
+		paths.forEach((file, i) => assert.equal(score(i, file, file.toLowerCase()), reference(file), query));
+	}
+});

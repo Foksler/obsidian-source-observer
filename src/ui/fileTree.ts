@@ -3,7 +3,7 @@ import { promises as fsp } from 'fs';
 import * as path from 'path';
 import { setIcon, setTooltip } from 'obsidian';
 import { setFolderIcon } from './folderIcons.ts';
-import { getRegisteredWorktrees } from '../git/index.ts';
+import { getRegisteredWorktrees, isLinkedWorktree } from '../git/index.ts';
 import type { SearchRuntime } from '../search/index.ts';
 import { FILE_SEARCH_RESULTS_CAP } from '../search/index.ts';
 import { refreshTree, type TreeNode } from './fileTreeRefresh.ts';
@@ -76,6 +76,9 @@ export class FileTree {
 	private loadSeq = 0;
 	private refreshSeq = 0;
 	private searchQuery = '';
+	private searchController?: AbortController;
+	private rendered?: { files: string[]; truncated: boolean };
+	private scope?: FileScope;
 	private disposed = false;
 	private includeWorktrees = false;
 	private searchRuntime!: SearchRuntime;
@@ -107,13 +110,12 @@ export class FileTree {
 		this.onSelect = onSelect;
 	}
 
- async setWorktreeRoots(roots: string[]) {
-  const generation=this.loadSeq,root=this.rootPath;
-  const normalized=await this.normalizeWorktreeRoots(root,roots);
-  if(this.disposed || generation!==this.loadSeq || root!==this.rootPath)return;
-  if(JSON.stringify(normalized)===JSON.stringify(this.worktreeRoots))return;
-  this.worktreeRoots=normalized;await this.refresh();
- }
+	async setWorktreeRoots(roots: string[]) {
+		if (this.disposed || JSON.stringify(roots) === JSON.stringify(this.worktreeRoots)) return;
+		this.worktreeRoots = roots;
+		this.scope = undefined;
+		await this.refresh();
+	}
 
 	/** Updates hidden-file visibility and re-renders if the value changed. */
 	setShowHidden(showHidden: boolean) {
@@ -129,6 +131,7 @@ export class FileTree {
 		if (this.excludedFilesKey === key) return;
 		this.excludedFilesKey = key;
 		this.excludedFilePatterns = [...globs];
+		this.scope = undefined;
 		await this.refresh().catch(() => {});
 	}
 
@@ -144,24 +147,28 @@ export class FileTree {
 	async loadPath(dirPath: string) {
 		const seq = ++this.loadSeq;
 		this.searchSeq++;
+		this.searchController?.abort();
+		this.rendered = undefined;
 		this.searchQuery = '';
 		if (dirPath !== this.rootPath) this.selectedPath = null;
 		this.rootPath = dirPath;
 		this.gitStatuses.clear();
   this.repositoryContexts=[];this.onRepositoryContexts?.([]);
 		this.treeRoot = null;
-		this.worktreeRoots = [];
+		this.scope = undefined;
+		this.worktreeRoots = null;
 		this.container.empty();
 		if (!dirPath || this.disposed) return;
-		const discoveredWorktrees = await (this.discoverWorktrees??getRegisteredWorktrees)(dirPath);
-		if (seq !== this.loadSeq || this.disposed) return;
-		this.worktreeRoots = await this.normalizeWorktreeRoots(dirPath, discoveredWorktrees);
-		if (seq !== this.loadSeq || this.disposed) return;
+		// Check visible folders directly so the first paint never waits for a project-wide walk.
+		const discovery = this.discoverWorktrees(dirPath);
 		const treeRoot = await this.buildNode(dirPath, true, seq);
 		if (!treeRoot || seq !== this.loadSeq || this.disposed) return;
 		this.treeRoot = treeRoot;
-		this.renderTree();
-		await this.refreshGitStatus();
+		if (!this.searchQuery) this.renderTree();
+		const [roots] = await Promise.all([discovery, this.refreshGitStatus()]);
+		if (seq !== this.loadSeq || this.disposed) return;
+		this.worktreeRoots = roots;
+		this.scope = undefined;
 	}
 
 	/** Refresh decorations in place: keep focus, scroll, disclosure and row identities. */
@@ -200,6 +207,7 @@ export class FileTree {
 			this.gitBadges.set(row, badge);
 		}
 		const status = this.gitStatuses.get(row.dataset.path ?? '');
+		if (row.dataset.gitStatus === (status?.kind ?? '')) return;
 		const directory = row.dataset.directory === 'true';
 		row.dataset.gitStatus = status?.kind ?? '';
 		badge.hidden = !status;
@@ -325,12 +333,15 @@ export class FileTree {
 		this.disposed = true;
 		this.loadSeq++;
 		this.searchSeq++;
+		this.searchController?.abort();
+		this.rendered = undefined;
 		this.container.empty();
 	}
 
 	/** Filters the tree to files whose name contains `query`; clears filter when query is empty. */
 	async search(query: string) {
 		const seq = ++this.searchSeq;
+		this.searchController?.abort();
 		this.searchQuery = query;
 		if (this.disposed) return;
 		if (!this.rootPath) {
@@ -342,21 +353,35 @@ export class FileTree {
 			this.renderTree();
 			return;
 		}
-		const { files: matches, truncated } = await this.searchRuntime.files.bind(this.searchRuntime)(this.rootPath, query, {
+		const controller = this.searchController = new AbortController();
+		const result = await this.searchRuntime.files(this.rootPath, query, {
+			signal: controller.signal,
 			matchMode: 'fuzzy',
 			includeWorktrees: this.includeWorktrees,
 			showHidden: this.showHidden,
 			limit: SEARCH_RESULTS_CAP,
-			worktreeRoots: this.worktreeRoots ?? [],
+		}).catch((error: unknown) => {
+			if (!controller.signal.aborted) throw error;
+			return null;
 		});
-		// A newer keystroke already replaced the list — drop stale results.
-		if (seq !== this.searchSeq || this.disposed) return;
+		if (!result || seq !== this.searchSeq || this.disposed) return;
+		const { files: matches, truncated } = result;
+		const old = this.rendered;
+		if (old && old.truncated === truncated && matches.length === old.files.length
+			&& matches.every((file, i) => file === old.files[i])) return;
+		this.rendered = undefined;
 		this.container.empty();
 		if (matches.length === 0) {
 			this.container.createEl('span', { cls: 'so-search-empty', text: 'No results' });
 			return;
 		}
-		for (const fullPath of matches) {
+		for (let i = 0; i < matches.length; i++) {
+			// Give input and paint a turn before constructing off-screen rows.
+			if (i && i % 40 === 0 && this.container.ownerDocument.defaultView) {
+				await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+				if (seq !== this.searchSeq || this.disposed) return;
+			}
+			const fullPath = matches[i]!;
 			const rel = path.relative(this.rootPath, fullPath);
 			const row = this.container.createDiv({ cls: 'so-tree-row so-tree-file' });
 			this.prepareRow(row, fullPath, false);
@@ -377,6 +402,7 @@ export class FileTree {
 				this.onSelect(fullPath);
 			});
 		}
+		this.rendered = { files: matches, truncated };
 		if (truncated) {
 			this.container.createEl('span', {
 				cls: 'so-search-more',
@@ -385,21 +411,8 @@ export class FileTree {
 		}
 	}
 
-	private async normalizeWorktreeRoots(root: string, worktrees: string[]): Promise<string[]> {
-		let canonicalRoot = path.resolve(root);
-		try { canonicalRoot = await fsp.realpath(root); } catch { /* Keep the selected path if it disappeared. */ }
-		return Promise.all(worktrees.map(async (worktree) => {
-			let canonicalWorktree = path.resolve(worktree);
-			try { canonicalWorktree = await fsp.realpath(worktree); } catch { /* Keep the discovered path. */ }
-			const relative = path.relative(canonicalRoot, canonicalWorktree);
-			return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))
-				? path.resolve(root, relative)
-				: canonicalWorktree;
-		}));
-	}
-
-
 	private renderTree() {
+		this.rendered = undefined;
 		this.container.empty();
 		if (this.treeRoot) this.renderNode(this.treeRoot, this.container, 0);
 	}
@@ -432,15 +445,25 @@ export class FileTree {
 
 	private async readDir(dirPath: string, generation = this.loadSeq): Promise<TreeNode[]> {
 		if (generation !== this.loadSeq || this.disposed) return [];
-  const scope=new FileScope(this.rootPath,{showHidden:this.showHidden,includeWorktrees:this.includeWorktrees,excludedFiles:this.excludedFilePatterns??[],worktreeRoots:this.worktreeRoots??[]});
-  if(!scope.allows('tree',path.relative(this.rootPath,dirPath))) return [];
-		let entries: string[];
-		try { entries = await fsp.readdir(dirPath); } catch { return []; }
+		const scope = this.scope ??= new FileScope(this.rootPath, {
+			showHidden: this.showHidden, includeWorktrees: this.includeWorktrees,
+			excludedFiles: this.excludedFilePatterns, worktreeRoots: this.worktreeRoots ?? [],
+		});
+		const relative = path.relative(this.rootPath, dirPath).split(path.sep).join('/');
+		if (!scope.allows('tree', relative)) return [];
+		let entries;
+		try { entries = await fsp.readdir(dirPath, { withFileTypes: true }); } catch { return []; }
 		if (generation !== this.loadSeq || this.disposed) return [];
-  const relativeDir=path.relative(this.rootPath,dirPath).split(path.sep).join('/');
-  const visibleEntries=entries.filter(name=>scope.allows('tree',relativeDir?`${relativeDir}/${name}`:name));
-		const loadedNodes = await Promise.all(visibleEntries.map((name) => this.buildNode(path.join(dirPath, name), false, generation)));
-		const nodes = loadedNodes.filter((node): node is TreeNode => node !== null);
+		const visible = entries.filter(e => scope.allows('tree', relative ? `${relative}/${e.name}` : e.name));
+		const checkMarkers = !this.includeWorktrees && !this.worktreeRoots;
+		const loaded = await Promise.all(visible.map(async (entry): Promise<TreeNode | null> => {
+			const fullPath = path.join(dirPath, entry.name);
+			if (entry.isSymbolicLink()) return this.buildNode(fullPath, false, generation);
+			const isDir = entry.isDirectory();
+			if (isDir && checkMarkers && await isLinkedWorktree(fullPath)) return null;
+			return { name: entry.name, fullPath, isDir, expanded: false };
+		}));
+		const nodes = loaded.filter((node): node is TreeNode => node !== null);
 		if (generation !== this.loadSeq || this.disposed) return [];
 		return nodes.sort((a, b) => {
 			if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;

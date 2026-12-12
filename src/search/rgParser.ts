@@ -17,7 +17,7 @@ function canonical(value: string): string {
 }
 
 /** Reuse path resolution across the events of one search, including symlinked roots. */
-export function createRgParser(root?: string): (line: string, limit?: number) => SearchResultGroup | null {
+export function createRgParser(root?: string): (line: string, limit?: number | ((file: string, count: number) => number)) => SearchResultGroup | null {
 	const canonicalRoot = root ? canonical(root) : '';
 	const paths = new Map<string, string>();
 	const resolve = (raw: string) => {
@@ -41,13 +41,20 @@ export function createRgParser(root?: string): (line: string, limit?: number) =>
 		const data = event.data;
 		if (data?.path?.text === undefined || data.lines?.text === undefined || typeof data.line_number !== 'number') return null;
 		const filePath = resolve(data.path.text);
+		if (typeof limit === 'function') {
+			if (!data.submatches?.length) return null;
+			limit = limit(filePath, data.submatches.length);
+			if (!limit) return null;
+		}
 		const text = data.lines.text.replace(/[\r\n]+$/, '');
 		// ASCII byte offsets already are UTF-16 columns. Decode only non-ASCII lines.
 		const utf8 = Buffer.byteLength(text, 'utf8') === text.length ? null : Buffer.from(text, 'utf8');
 		const matches = [];
+		let byte = 0, column = 1;
 		for (const submatch of data.submatches ?? []) {
 			if (matches.length >= limit) break;
-			const column = utf8 ? utf8.subarray(0, submatch.start).toString('utf8').length + 1 : submatch.start + 1;
+			column = utf8 ? column + utf8.subarray(byte, submatch.start).toString('utf8').length : submatch.start + 1;
+			byte = submatch.start;
 			matches.push({ filePath, line: data.line_number, column, text });
 		}
 		return { filePath, matches };

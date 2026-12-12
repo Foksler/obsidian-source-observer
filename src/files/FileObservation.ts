@@ -58,13 +58,16 @@ export class FileObservation {
 			handle = this.environment.watch(this.scope.root.display, true, (event, filename) => {
 				if (this.stopped || this.rootWatch !== handle) return;
 				const relative = filename?.split(path.sep).join('/') ?? null;
-				const topology = !!relative && relative.split('/').some(part => part === '.git' || part === 'commondir' || part === 'gitdir');
-				this.callbacks.invalidateGit(relative ? path.resolve(this.scope.root.canonical, relative) : null, topology);
-				this.scheduleGit();
 				const current = this.callbacks.currentFile();
 				if (!relative || (current && path.resolve(this.scope.root.display, relative) === current)) this.debounce('content', 100, () => {
 					if (!relative || this.callbacks.currentFile() === current) this.callbacks.contentChanged();
 				});
+				// An explicitly opened document still reloads, even inside a hidden checkout.
+				const topology = !relative || /(?:^|\/)(?:\.git|commondir|gitdir)$/.test(relative)
+					|| /(?:^|\/)\.git\/worktrees(?:\/[^/]+)?$/.test(relative);
+				if (!topology && !this.scope.includesWorktrees && this.scope.isWorktree(relative)) return;
+				this.callbacks.invalidateGit(relative ? path.resolve(this.scope.root.canonical, relative) : null, topology);
+				this.scheduleGit();
 				if (event === 'rename' && (!relative || this.scope.allows('filename', relative))) this.debounce('paths', 80, () => this.callbacks.pathsChanged());
 			}, () => { if (this.rootWatch === handle) { handle.close(); this.rootWatch = undefined; } });
 			this.rootWatch = handle;

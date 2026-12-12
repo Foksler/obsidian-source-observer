@@ -1,7 +1,7 @@
 import { activeExclusionPolicy, type ExclusionPolicy } from '../files/index.ts';
 import { realpathSync } from 'fs';
 import * as path from 'path';
-import { createFileMatcher } from './fileSearchMatching.ts';
+import { createFileMatcher, indexFileNames, indexedMatcher } from './fileSearchMatching.ts';
 import { collectFilePaths, inventoryFilePaths } from '../files/index.ts';
 import { globToRegExp, splitGlobs } from '../files/index.ts';
 
@@ -39,6 +39,7 @@ interface IndexEntry {
 	relativePaths: string[];
 	foldedPaths: string[];
 	hiddenPaths: boolean[];
+	names?: ReturnType<typeof indexFileNames>;
 	builtAt: number;
 	buildDurationMs: number;
 	pending: Promise<void> | null;
@@ -120,6 +121,14 @@ export function createFilePathIndex(inventory = { collect: collectFilePaths, sca
 				const left = a.split('/').join(path.sep), right = b.split('/').join(path.sep);
 				return left < right ? -1 : left > right ? 1 : 0;
 			});
+			// A TTL refresh usually finds the same inventory. Keep the interned fields
+			// and absolute paths instead of allocating a second copy on every poll.
+			if (!truncated && entry.names && paths.length === entry.relativePaths.length
+				&& paths.every((relative, i) => relative === entry.relativePaths[i])) {
+				entry.builtAt = Date.now();
+				entry.indexedVersion = version;
+				return;
+			}
 			const files = new Array<string>(paths.length);
 			const folded = new Array<string>(paths.length);
 			const hidden = new Array<boolean>(paths.length);
@@ -130,6 +139,7 @@ export function createFilePathIndex(inventory = { collect: collectFilePaths, sca
 				folded[index] = relative.toLowerCase();
 				hidden[index] = relative.startsWith('.') || relative.includes('/.');
 			}
+			entry.names = truncated ? undefined : indexFileNames(paths);
 			entry.files = files;
 			entry.relativePaths = paths;
 			entry.foldedPaths = folded;
@@ -197,9 +207,16 @@ export function createFilePathIndex(inventory = { collect: collectFilePaths, sca
 		const ranked: Array<{ filePath: string; score: number }> = [];
 		const compare = (a: { filePath: string; score: number }, b: { filePath: string; score: number }) =>
 			b.score - a.score || (a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0);
+		let cutoff = -Infinity;
 		const rank = (filePath: string, score: number) => {
+			// Non-overflow inventories are already sorted by the secondary key.
+			if (!entry.truncated && score <= cutoff) return;
 			ranked.push({ filePath, score });
-			if (ranked.length >= Math.max(2, limit * 2)) { ranked.sort(compare); ranked.length = limit; }
+			if (ranked.length >= Math.max(2, limit * 2)) {
+				ranked.sort(compare);
+				ranked.length = limit;
+				cutoff = ranked[limit - 1]?.score ?? -Infinity;
+			}
 		};
 		let total = 0;
 		if (entry.truncated) {
@@ -220,6 +237,7 @@ export function createFilePathIndex(inventory = { collect: collectFilePaths, sca
 				indexedFiles: entry.files.length, indexBuildMs: entry.buildDurationMs
 			};
 		}
+		const scoreName = fuzzy && hasQuery ? indexedMatcher(entry.names!, query) : null;
 		const showHidden = options.showHidden !== false;
 		const folded = entry.foldedPaths;
 		for (let index = 0; index < entry.files.length; index++) {
@@ -229,7 +247,7 @@ export function createFilePathIndex(inventory = { collect: collectFilePaths, sca
 			if (includes.length && !includes.some((glob) => glob.test(relative))) continue;
 			if (excludes.length && excludes.some((glob) => glob.test(relative))) continue;
 			if (fuzzy) {
-				const score = hasQuery ? match!(relative, folded[index]) : 0;
+				const score = hasQuery ? scoreName!(index, relative, folded[index]!) : 0;
 				if (score !== null) {
 					total++;
 					if (hasQuery) rank(entry.files[index]!, score);

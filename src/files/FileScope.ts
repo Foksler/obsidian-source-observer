@@ -60,6 +60,7 @@ export class FileScope {
 		if (this.excluded(relative)) return false;
 		return this.options.includeWorktrees || !this.isWorktree(relative);
 	}
+	get includesWorktrees() { return this.options.includeWorktrees; }
 	isWorktree(relative: string): boolean {
 		const parts = relative.split('/');
 		return parts.some((part, index) => part === 'worktrees' || part === '.worktrees' || (part === '.claude' && parts[index + 1] === 'worktrees'))

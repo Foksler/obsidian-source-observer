@@ -20,3 +20,9 @@ export function globToRegExp(glob: string, flags = ''): RegExp {
 	}
 	return new RegExp(`${source}$`, flags);
 }
+
+/** Git names are literal, root-relative paths, even when they contain glob syntax. */
+export function excludeWorktreeArgs(relative: string): string[] {
+	const literal = relative.replace(/[\\*?[\]{}]/g, '\\$&');
+	return ['--glob', `!/${literal}`, '--glob', `!/${literal}/**`];
+}
