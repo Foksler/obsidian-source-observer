@@ -176,3 +176,21 @@ test('regex help preserves search results and restores focus; closing the search
 	assert.equal(nested.contentEl.children.length, 0);
 	assert.equal(states.length, 1);
 });
+
+test('project search defers module discovery and rejects stale partial previews', async () => {
+	const { modal, harness } = setup();
+	assert.equal(modal.modulesRequested, false);
+	let publish, finish;
+	harness.search = (...args) => { publish = args[4]; return new Promise(resolve => { finish = resolve; }); };
+	const pending = modal.search(modal.generation);
+	publish([match('First')]);
+	assert.equal(modal.matches.length, 1);
+	modal.state.query = 'next'; modal.schedule();
+	publish([match('Late')]); finish(page([match('Old')]));
+	await pending;
+	assert.equal(modal.matches.length, 0);
+	modal.setArea('module');
+	await Promise.resolve();
+	assert.equal(modal.modulesReady, true);
+	modal.close();
+});

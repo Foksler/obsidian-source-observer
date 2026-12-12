@@ -1,9 +1,9 @@
 import { createFilePathIndex, type FilePathSearchOptions, type FilePathSearchResult } from './filePathIndex.ts';
 import { createExclusionPolicy, type ExclusionPolicy } from '../files/index.ts';
-import { searchContent, type SearchOptions } from './searchEngine.ts';
+import { searchContent, type SearchMatch, type SearchOptions } from './searchEngine.ts';
 import { searchContentPage } from './contentSearchPage.ts';
 
-export type WorktreeProvider = (root: string) => Promise<string[]>;
+export type WorktreeProvider = (root: string, includeConventional?: boolean) => Promise<string[]>;
 
 /** An immutable request owns cancellation and scope; it borrows the shared index. */
 export class SearchSession {
@@ -30,7 +30,7 @@ export class SearchSession {
 	private check() { if (this.signal.aborted) throw new Error('Search cancelled'); }
 	async worktreeRoots(): Promise<string[]> {
 		this.check();
-		this.roots ??= this.discover(this.root).then(roots => [...roots]);
+		this.roots ??= this.discover(this.root, this.options.includeWorktrees).then(roots => [...roots]);
 		const roots = await new Promise<string[]>((resolve, reject) => {
 			const abort = () => { this.signal.removeEventListener('abort', abort); reject(new Error('Search cancelled')); };
 			this.signal.addEventListener('abort', abort, { once: true });
@@ -50,10 +50,11 @@ export class SearchSession {
 		const worktreeRoots = await this.worktreeRoots();
 		return searchContent(this.root, this.options, this.signal, { worktreeRoots, policy: this.policy });
 	}
-	async page(limit = 1000, offset = 0, includeFile?: (filePath: string) => boolean) {
+	async page(limit = 1000, offset = 0, includeFile?: (filePath: string) => boolean,
+		preview?: (matches: SearchMatch[]) => void) {
 		const worktreeRoots = await this.worktreeRoots();
 		return searchContentPage(this.root, this.options, this.signal, limit, offset, includeFile,
-			{ worktreeRoots, policy: this.policy });
+			{ worktreeRoots, policy: this.policy }, preview);
 	}
 	dispose() {
 		if (this.disposed) return;
@@ -94,19 +95,19 @@ export class SearchRuntime {
 		try { return await session.content(); } finally { session.dispose(); }
 	}
 	async page(root: string, options: SearchOptions, signal: AbortSignal, limit = 1000, offset = 0,
-		includeFile?: (filePath: string) => boolean, configuration = this.configuration()) {
+		includeFile?: (filePath: string) => boolean, configuration = this.configuration(), preview?: (matches: SearchMatch[]) => void) {
 		const session = this.begin(root, options, signal, configuration);
-		try { return await session.page(limit, offset, includeFile); } finally { session.dispose(); }
+		try { return await session.page(limit, offset, includeFile, preview); } finally { session.dispose(); }
 	}
-	async worktreeRoots(root: string): Promise<string[]> {
+	async worktreeRoots(root: string, includeConventional = false): Promise<string[]> {
 		if (this.stopped) throw new Error('Search runtime disposed');
-		const roots = await this.discover(root);
+		const roots = await this.discover(root, includeConventional);
 		if (this.stopped) throw new Error('Search runtime disposed');
 		return roots;
 	}
 	async warm(root: string, includeWorktrees = false) {
 		const revision = this.revision, policy = this.policy;
-		const roots = await this.worktreeRoots(root);
+		const roots = await this.worktreeRoots(root, includeWorktrees);
 		if (revision !== this.revision) return;
 		await this.index.warmFileIndex(root, includeWorktrees, roots, policy);
 	}

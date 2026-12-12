@@ -3,7 +3,7 @@ import * as path from 'path';
 import { promises as fs } from 'fs';
 import { containsFile } from '../files/index.ts';
 import {findWorkspaceComposerRoots} from '../language/index.ts';
-import { type SearchOptions } from './searchEngine.ts';
+import { type SearchMatch, type SearchOptions } from './searchEngine.ts';
 import { type ContentSearchPage } from './contentSearchPage.ts';
 
 export type FindArea = 'project' | 'module' | 'directory' | 'scope';
@@ -58,7 +58,7 @@ function matchesMask(file: string, mask: string): boolean {
 }
 
 export async function searchFindInFiles(context: FindInFilesContext, state: FindInFilesState, signal: AbortSignal,
-	limit = 200): Promise<ContentSearchPage> {
+	limit = 200, preview?: (matches: SearchMatch[]) => void): Promise<ContentSearchPage> {
 	context = { ...context, openFiles: [...context.openFiles] };
  state = { ...state, options: { ...state.options } };
 	const configuration = context.search.configuration();
@@ -67,7 +67,9 @@ export async function searchFindInFiles(context: FindInFilesContext, state: Find
 	const root = await fs.realpath(selectedRoot);
 	const activeRoot = await fs.realpath(context.root);
 	if (!containsFile(activeRoot, root) || !(await fs.stat(root)).isDirectory()) throw new Error('Choose a directory inside the active folder.');
-	if (!state.options.includeWorktrees && (await context.search.worktreeRoots(activeRoot)).some((tree) => containsFile(tree, root))) {
+	if (!state.options.includeWorktrees && root !== activeRoot && (
+		path.relative(activeRoot, root).split(path.sep).some(name => name === 'worktrees' || name === '.worktrees')
+		|| (await context.search.worktreeRoots(activeRoot)).some(tree => containsFile(tree, root)))) {
 		throw new Error('Enable include worktrees to search this directory.');
 	}
 	const options = { ...state.options, query: state.query };
@@ -80,5 +82,5 @@ export async function searchFindInFiles(context: FindInFilesContext, state: Find
 		if (state.area !== 'scope') return true;
 		return state.namedScope === 'open' ? openFiles.has(file) : state.namedScope === 'current' ? file === current : true;
 	};
- return context.search.page(root,options,signal,limit,0,includeFile,configuration);
+ return context.search.page(root,options,signal,limit,0,includeFile,configuration,preview);
 }

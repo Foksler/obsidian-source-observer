@@ -342,3 +342,28 @@ test('a late Git snapshot cannot decorate a different folder after switching roo
   assert.equal(row.dataset.path, path.dirname(fixture.file));
  } finally { fsPromises.stat = original; release?.(); await fixture.cleanup(); }
 });
+
+test('first rows exclude linked checkouts before full discovery resolves, and equal results reuse rows', async () => {
+ const fixture = await setup();
+ const { root, tree, container } = fixture;
+ try {
+  await mkdir(path.join(root, 'linked'));
+  await writeFile(path.join(root, 'linked', '.git'), 'gitdir: ../repo/.git/worktrees/topic\n');
+  let ready, release;
+  const painted = new Promise(resolve => { ready = resolve; });
+  const discovery = new Promise(resolve => { release = resolve; });
+  tree.discoverWorktrees = () => discovery;
+  const render = tree.renderTree.bind(tree);
+  tree.renderTree = () => { render(); ready(); };
+  const loading = tree.loadPath(root);
+  await painted;
+  const paths = container.querySelectorAll('.so-tree-row').map(row => row.dataset.path);
+  assert.ok(paths.includes(path.join(root, 'src')));
+  assert.ok(!paths.includes(path.join(root, 'linked')));
+  release([path.join(root, 'linked')]); await loading;
+  await tree.search('Current');
+  const first = container.querySelectorAll('.so-tree-row')[0];
+  await tree.search('Current');
+  assert.equal(container.querySelectorAll('.so-tree-row')[0], first);
+ } finally { await fixture.cleanup(); }
+});

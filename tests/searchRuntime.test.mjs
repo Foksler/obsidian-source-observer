@@ -107,3 +107,49 @@ test('runtime streams more than 8 MiB and preserves Unicode coordinates and exac
  assert.deepEqual(page.matches.map(m=>[m.line,m.column]),[[15,300002],[16,300002]]);
  assert.ok(page.matches.every(m=>m.text.length<=242));
 });
+
+test('topology is shared and prunes deep literal worktrees without hiding submodules or same-name siblings', async t => {
+ const { WorktreeDiscovery } = await import('../src/git/WorktreeDiscovery.ts');
+ const root = await fixture(t);
+ const nested = 'a/b/c/d/e/f/g/checkout[1]';
+ const dirs = [nested, 'a/b/c/d/e/f/g/checkout1', 'copy', 'src/copy', 'sub', 'outer/.worktrees/feature', 'outer/worktrees/feature'];
+ for (const dir of dirs) {
+  await mkdir(path.join(root,dir),{ recursive:true });
+  await writeFile(path.join(root,dir,'file.ts'),'needle');
+ }
+ for (const dir of [nested,'copy','outer/.worktrees/feature']) {
+  await writeFile(path.join(root,dir,'.git'),'gitdir: ../../repo/.git/worktrees/topic\n');
+ }
+ await writeFile(path.join(root,'sub','.git'),'gitdir: ../.git/modules/sub\n');
+ await symlink(root,path.join(root,'cycle'));
+ const topology = new WorktreeDiscovery();
+ const runtime = new SearchRuntime((root, include) => topology.roots(root, include));
+ t.after(() => {runtime.dispose();topology.dispose();});
+ const requests = [topology.roots(root),topology.roots(root),runtime.warm(root)];
+ assert.equal(topology.diagnostics().activeScans,1);
+ const [first,second] = await Promise.all(requests);
+ assert.deepEqual(first,second);
+ assert.equal(first.length,2);
+ const signal = new AbortController().signal;
+ const expected = ['a/b/c/d/e/f/g/checkout1/file.ts','src/copy/file.ts','sub/file.ts'];
+ assert.deepEqual((await runtime.files(root,'file.ts')).files.map(file => path.relative(root,file)),expected);
+ const page = await runtime.page(root,{query:'needle'},signal);
+ assert.deepEqual(page.matches.map(m => path.relative(root,m.filePath)).sort(),expected);
+ assert.equal((await runtime.files(root,'file.ts',{includeWorktrees:true})).total,dirs.length);
+ assert.equal((await runtime.page(root,{query:'needle',includeWorktrees:true},signal)).totalMatches,dirs.length);
+ assert.equal((await runtime.files(path.join(root,nested),'file.ts')).total,1);
+});
+
+test('typing again while the All tab waits cancels expensive providers without delaying filenames', async t => {
+ const root = await fixture(t);
+ await writeFile(path.join(root,'one.txt'),'needle');
+ const runtime = new SearchRuntime(async () => []); t.after(() => runtime.dispose());
+ const gate = deferred(), files = deferred(), controller = new AbortController();
+ let calls = 0;
+ const pending = searchEverywhere({root,search:runtime,includeWorktrees:false,showHidden:true,recentFiles:[],actions:[],
+  providersReady:gate.promise,symbols:async()=>{calls++;return [];}},
+  'all','one',{},controller.signal,b=>{if(b.category==='files')files.resolve(b);});
+ assert.equal((await files.promise).total,1);
+ controller.abort(); gate.resolve(); await pending;
+ assert.equal(calls,0); assert.equal(runtime.diagnostics().sessions,0);
+});

@@ -37,7 +37,7 @@ export default class SourceObserverPlugin extends Plugin {
  observations = new FileObservationRuntime();
  repositories = new GitRepositoryStore();
  worktrees = new WorktreeDiscovery();
- search = new SearchRuntime(root => this.worktrees.roots(root));
+ search = new SearchRuntime((root, include) => this.worktrees.roots(root, include));
 	private languageNotices=new LanguageNotices();
  languages=new LanguageRuntime((spec,events)=>new LanguageConnection(spec.root,spec.adapter,spec.includeWorktrees,events,createCodeMirrorEndpoint(spec,events,readDocumentText)),event=>this.languageNotices.handle(event));
 	private recovery?: DocumentRecoveryJournal;

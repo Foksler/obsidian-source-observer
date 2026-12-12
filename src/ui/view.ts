@@ -399,7 +399,8 @@ export class SourceObserverView extends ItemView {
  private async refreshWorktreeContext() {
   const root=this.workspaceSession.activeFolder,owner=this.observation;
   if(!root || !owner)return;
-  const worktrees=await this.plugin.worktrees.roots(root);
+  // Refresh before expiry while keystrokes can still use the current topology.
+  const worktrees=await this.plugin.worktrees.roots(root, false, 6_000);
   if(this.closed || root!==this.workspaceSession.activeFolder || this.observation!==owner)return;
   if(JSON.stringify(worktrees)===JSON.stringify(this.indexedWorktrees)){owner.updateScope(this.fileScope());return;}
   this.indexedWorktrees=worktrees;owner.updateScope(this.fileScope());this.plugin.search.invalidate(root);

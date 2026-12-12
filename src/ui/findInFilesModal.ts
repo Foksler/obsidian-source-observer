@@ -26,6 +26,7 @@ export class FindInFilesModal extends Modal {
 	private clearQuery!: HTMLButtonElement;
 	private regexHelp: RegexHelpModal | null = null;
 	private modulesReady = false;
+	private modulesRequested = false;
 	private preview!: FindInFilesPreview;
 	private matches: SearchMatch[] = [];
 	private selected = 0;
@@ -149,7 +150,6 @@ export class FindInFilesModal extends Modal {
 		this.more.hidden = true;
 		this.lifecycle.registerDomEvent(this.more, 'click', () => { this.limit += 1000; this.schedule(true); });
 		this.setArea(this.state.area);
-		void this.loadModules();
 	}
 	private async loadModules() {
 		const modules = await findModules(this.context);
@@ -170,6 +170,10 @@ export class FindInFilesModal extends Modal {
 	}
 	private setArea(area: FindArea) {
 		this.state.area = area;
+		if (area === 'module' && !this.modulesRequested) {
+			this.modulesRequested = true;
+			void this.loadModules();
+		}
 		for (const [key, button] of this.areaButtons) button.setAttribute('aria-selected', String(key === area));
 		for (const [key, field] of this.areaFields) field.hidden = key !== area;
 		this.syncPathFilters();
@@ -197,7 +201,7 @@ export class FindInFilesModal extends Modal {
 		if (this.state.area === 'module' && !this.modulesReady) { this.count.setText('Loading modules…'); return; }
 		this.count.setText('Searching…'); this.rows.setAttribute('aria-busy', 'true');
 		const generation = this.generation;
-		this.timer = window.setTimeout(() => { void this.search(generation); }, 80);
+		this.timer = window.setTimeout(() => { void this.search(generation); }, more ? 0 : 50);
 	}
 	private async search(generation: number) {
 		this.timer = null;
@@ -205,7 +209,13 @@ export class FindInFilesModal extends Modal {
 		const controller = new AbortController(); this.controller = controller;
 		try {
 			const state = { ...this.state, options: { ...this.state.options } };
-			const page = await searchFindInFiles(this.context, state, controller.signal, this.limit);
+			const page = await searchFindInFiles(this.context, state, controller.signal, this.limit, matches => {
+				if (this.closed || generation !== this.generation || this.matches.length) return;
+				this.matches = matches;
+				this.total = matches.length;
+				this.selected = 0;
+				this.render();
+			});
 			if (this.closed || generation !== this.generation) return;
 			const previous = this.matches[this.selected];
 			this.matches = page.matches; this.total = page.totalMatches;
@@ -214,6 +224,7 @@ export class FindInFilesModal extends Modal {
 			this.render();
 		} catch (error) {
 			if (this.closed || generation !== this.generation) return;
+			this.matches = []; this.rows.empty(); this.preview.clear();
 			this.count.setText(error instanceof Error ? error.message : String(error));
 		} finally { if (!this.closed && generation === this.generation) this.rows.setAttribute('aria-busy', 'false'); }
 	}

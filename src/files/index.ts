@@ -9,7 +9,7 @@ export {collectFilePaths, inventoryFilePaths} from './fileInventory.ts';
 export {isPhpFile} from './phpFiles.ts';
 export {configureRipgrep, resolveRipgrep, runRipgrep, streamRipgrep} from './rgRunner.ts';
 export type {RipgrepResolution} from './rgRunner.ts';
-export {globToRegExp, splitGlobs} from './searchGlobs.ts';
+export {excludeWorktreeArgs, globToRegExp, splitGlobs} from './searchGlobs.ts';
 export {containsFile, searchRoots} from './searchRoots.ts';
 export {lineBreakFor, readDocumentText, sourceDocumentIO} from './sourceFile.ts';
 export type {SourceText} from './sourceFile.ts';

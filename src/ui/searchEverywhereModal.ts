@@ -210,7 +210,7 @@ export class SearchEverywhereModal extends Modal {
 		this.statusEl.setText(!query.trim() && this.tab === 'all' ? 'Loading recent files…' : 'Searching…');
 		this.resultsEl.setAttribute('aria-busy', 'true');
 		const generation = this.generation;
-		this.timer = window.setTimeout(() => { void this.search(generation); }, query ? 80 : 0);
+		this.timer = window.setTimeout(() => { void this.search(generation); }, query && this.tab !== 'files' && this.tab !== 'all' ? 80 : 0);
 	}
 
 	private async search(generation: number) {
@@ -218,9 +218,18 @@ export class SearchEverywhereModal extends Modal {
 		if (this.closed || generation !== this.generation) return;
 		const controller = new AbortController();
 		this.controller = controller;
-		const context = { ...this.context, roots: this.scopeInput.value ? [this.scopeInput.value] : this.availableRoots };
+		const context: EverywhereContext = { ...this.context, previewText: this.limit === 200, roots: this.scopeInput.value ? [this.scopeInput.value] : this.availableRoots };
 		const query = this.queryInput.value;
 		const tab = this.tab;
+		if (tab === 'all' && query) context.providersReady = new Promise<void>(resolve => {
+			const finish = () => {
+				window.clearTimeout(timer);
+				controller.signal.removeEventListener('abort', finish);
+				resolve();
+			};
+			const timer = window.setTimeout(finish, 80);
+			controller.signal.addEventListener('abort', finish, { once: true });
+		});
 		await searchEverywhere(context, tab, query, { ...this.options, limit: this.limit }, controller.signal, (batch) => {
 			if (this.closed || generation !== this.generation) return;
 			this.batches.set(batch.category, batch);

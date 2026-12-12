@@ -101,3 +101,26 @@ test('a bounded stream consumer stops successfully without delivering later reco
 	});
 	assert.equal(records.length, 3);
 });
+
+test('parallel previews keep exact totals and sorted page prefixes for mixed files and Unicode columns', async t => {
+	if (!await resolveRgExecutable()) return t.skip('Requires ripgrep');
+	const root = await fixture(t, 'needle\n');
+	await mkdir(path.join(root, 'a'));
+	for (const name of ['a.txt', 'a/one', 'a/two', 'z.txt', 'ä.txt', 'excluded.txt']) {
+		await writeFile(path.join(root, name), '😀 needle needle\n'.repeat(30));
+	}
+	const signal = new AbortController().signal;
+	const run = (limit, offset, preview) => searchContentPage(root, {query:'needle'}, signal, limit, offset,
+		file => path.basename(file) !== 'excluded.txt', {}, preview);
+	const previews = [];
+	const first = await run(65, 0, matches => previews.push(matches));
+	assert.equal(first.totalFiles, 6);
+	assert.equal(first.totalMatches, 301);
+	assert.deepEqual(first.matches.slice(0, 2).map(m => m.column), [4, 11]);
+	assert.deepEqual(first.matches.slice(1), (await run(64, 1)).matches);
+	assert.deepEqual((await run(200, 0)).matches.slice(0, 65), first.matches);
+	if (path.sep === '/') {
+		assert.equal(previews.length, 1);
+		assert.ok(previews[0].length > 0 && previews[0].length <= 20);
+	}
+});

@@ -1,3 +1,4 @@
+import { excludeWorktreeArgs } from './searchGlobs.ts';
 import { FILE_POLICY_PROFILES, CONVENTIONAL_WORKTREE_PATHS } from './FileScope.ts';
 import * as path from 'path';
 import { promises as fs, realpathSync } from 'fs';
@@ -24,12 +25,12 @@ function inventoryScope(root: string, includeWorktrees: boolean, worktreeRoots: 
 	const excluded = (relative: string) => EXCLUDED_PATH.test(relative) || policy.matches(relative)
 		|| (!includeWorktrees && (WORKTREE_PATH.test(relative)
 			|| registered?.test(relative) === true));
-	const args = ['--files', '--hidden', '--no-ignore', '--null'];
+	const args = ['--threads', '4', '--files', '--hidden', '--no-ignore', '--null'];
 	for (const dir of EXCLUDED_DIRS) args.push('--glob', `!**/${dir}`, '--glob', `!**/${dir}/**`);
 	for (const glob of policy.rgGlobs) args.push('--glob', glob);
 	if (!includeWorktrees) {
 		for (const tree of WORKTREE_PATHS) args.push('--glob', `!**/${tree}`, '--glob', `!**/${tree}/**`);
-		for (const tree of worktrees) args.push('--glob', `!${tree}`, '--glob', `!${tree}/**`);
+		for (const tree of worktrees) args.push(...excludeWorktreeArgs(tree));
 	}
 	const prefix = `${root.endsWith(path.sep) ? root.slice(0, -1) : root}${path.sep}`;
 	const relativePath = (file: string): string | null => {

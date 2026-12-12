@@ -8,7 +8,7 @@ import * as path from 'path';
 import { runRipgrep } from '../files/index.ts';
 import { parseRgJson } from './rgParser.ts';
 export { parseRgJson } from './rgParser.ts';
-import { globToRegExp, splitGlobs } from '../files/index.ts';
+import { excludeWorktreeArgs, globToRegExp, splitGlobs } from '../files/index.ts';
 import { activeExclusionPolicy, isExcludedFile, type ExclusionPolicy } from '../files/index.ts';
 const MAX_FALLBACK_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -46,7 +46,7 @@ export function makeRgArgs(
 		for (const worktree of registeredWorktrees) {
 			const relative = path.relative(canonicalPath(root), canonicalPath(worktree)).split(path.sep).join('/');
 			if (!relative || relative.startsWith('../') || path.isAbsolute(relative)) continue;
-			args.push('--glob', `!${relative}`, '--glob', `!${relative}/**`);
+			args.push(...excludeWorktreeArgs(relative));
 		}
 	}
 	for (const glob of splitGlobs(options.excludeGlob)) args.push('--glob', `!${glob}`);
@@ -256,7 +256,7 @@ export async function searchContent(root: string, options: SearchOptions, signal
  const policy = environment.policy ?? activeExclusionPolicy();
 	if (!options.query) return Object.assign([], { truncated: false, totalKind: 'exact' as const });
 	await fsp.access(root);
-	const worktrees = environment.worktreeRoots ? [...environment.worktreeRoots] : await getRegisteredWorktrees(root);
+	const worktrees = environment.worktreeRoots ? [...environment.worktreeRoots] : await getRegisteredWorktrees(root, options.includeWorktrees);
 	try {
 		const output = await runRipgrep(makeRgArgs(root, options, worktrees, false, [root], policy), signal, undefined, root);
 		const limit = options.limit ?? 1000;
@@ -288,6 +288,6 @@ export async function searchContent(root: string, options: SearchOptions, signal
 
 export async function searchContentFallback(root: string, options: SearchOptions, signal: AbortSignal, environment: SearchEnvironment = {}): Promise<SearchResultSet> {
  const policy = environment.policy ?? activeExclusionPolicy();
-	const worktrees = environment.worktreeRoots ? [...environment.worktreeRoots] : await getRegisteredWorktrees(root);
+	const worktrees = environment.worktreeRoots ? [...environment.worktreeRoots] : await getRegisteredWorktrees(root, options.includeWorktrees);
 	return fallbackSearch(root, options, signal, worktrees, policy);
 }
