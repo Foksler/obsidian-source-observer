@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { platform, arch, cpus } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,8 +12,13 @@ const root = path.resolve(rootPath);
 const rounds = Number(roundsArg);
 assert.ok(Number.isInteger(rounds) && rounds >= 5);
 const load = async (directory) => {
-	const from = (file) => import(pathToFileURL(path.resolve(directory, 'src', file)).href);
-	return { index: await from('filePathIndex.ts'), engine: await from('searchEngine.ts'), content: await from('contentSearchPage.ts') };
+	const src = path.resolve(directory, 'src');
+	const search = existsSync(path.join(src, 'search/filePathIndex.ts')) ? path.join(src, 'search') : src;
+	const from = (file) => import(pathToFileURL(path.join(search, file)).href);
+	const module = await from('filePathIndex.ts');
+	// Older revisions expose a singleton. Modern revisions need an independent index per side.
+	const index = module.createFilePathIndex ? module.createFilePathIndex() : module;
+	return { index, engine: await from('searchEngine.ts'), content: await from('contentSearchPage.ts') };
 };
 const baseline = await load(baselinePath);
 const candidate = await load(path.resolve(import.meta.dirname, '..'));
@@ -52,7 +58,7 @@ const fullInventory = await inventory(baseline);
 assert.ok(fullInventory.indexedFiles > 0, 'Benchmark corpus must contain searchable files');
 assert.deepEqual(await inventory(candidate), fullInventory, 'Full inventory/order differs from baseline');
 const inventorySha256 = signature(fullInventory);
-let indexedFiles;
+let indexedFiles = fullInventory.indexedFiles;
 await measure('forcedIndexBuild', async (api) => {
 	api.index.invalidateFilePathIndex(root);
 	await api.index.warmFileIndex(root, false, worktrees);
@@ -73,6 +79,8 @@ for (const query of ['StatsController', 'public function']) {
 	await measure(`content:${query}`, async (api) => api.content.searchContentPage(root,
 		{ query, showHidden: false }, new AbortController().signal, 100));
 }
+baseline.index.dispose?.();
+candidate.index.dispose?.();
 console.log(JSON.stringify({ root, rounds, queries, indexedFiles,
 	inventorySha256,
 	environment: { node: process.version, platform: platform(), arch: arch(), cpu: cpus()[0]?.model },
