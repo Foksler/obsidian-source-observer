@@ -151,8 +151,10 @@ and moves entries to the system Trash.
   discard them and load the disk version.
 
 - **Language navigation:** Cmd-click (Ctrl-click on Windows/Linux) or F12 opens a
-  definition. Clicking a declaration shows usages. Shift+F12 opens references;
-  select a result to navigate to its file. Hover displays documentation from the enabled language server.
+  definition. On a declaration, the same shortcut shows usages next to the symbol.
+  Multiple definitions also open there. Type to filter by path, use ↑/↓ and Enter or
+  click to jump, and press Escape to dismiss. Shift+F12 opens the full references panel.
+  Select a result to navigate to its file. Hover displays documentation from the enabled language server.
   Use Cmd+[ / Cmd+] or the toolbar arrows to return and move forward.
 - **Symbols:** Cmd+Alt+O lists the current PHP or Go file's symbols. Cmd+T searches
   workspace symbols across enabled languages, including nested Composer and Go projects.

@@ -1,9 +1,10 @@
 import * as path from 'path';
 import { pathToFileURL, fileURLToPath } from 'url';
-import { App, Notice, Platform, SuggestModal } from 'obsidian';
+import { App, Notice, Platform } from 'obsidian';
 import { type Text, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, keymap } from '@codemirror/view';
 import { LSPPlugin, findReferences, closeReferencePanel, } from '@codemirror/lsp-client';
+import { beginSymbolRequest, showSymbolPopup, symbolPopupExtension, type SymbolTarget } from './symbolPopup.ts';
 import { hoverTooltips } from './hoverRendering.ts';
 import type {CodeMirrorLanguageRuntime,CodeMirrorLanguageResource} from './CodeMirrorEndpoint.ts';
 import type { ServerLease } from '../language/index.ts';
@@ -27,32 +28,19 @@ interface LocationLink {
     targetRange: Range;
     targetSelectionRange?: Range;
 }
-interface DefinitionChoice {
-    location: LspLocation;
-    filePath: string;
-}
-class DefinitionChooser extends SuggestModal<DefinitionChoice> {
-    private settled = false;
-    constructor(app: App, private choices: DefinitionChoice[], private finish: (choice: DefinitionChoice | null) => void) {
-        super(app);
-        this.setPlaceholder('Choose a definition');
+function uniqueTargets(locations: (LspLocation | LocationLink)[]): SymbolTarget[] {
+    const seen = new Set<string>();
+    const targets: SymbolTarget[] = [];
+    for (const raw of locations) {
+        const location = normalizeLocation(raw);
+        const filePath = toFilePath(location.uri);
+        const { line, character } = location.range.start;
+        const key = `${filePath}:${line}:${character}`;
+        if (!filePath || seen.has(key)) continue;
+        seen.add(key);
+        targets.push({ filePath, location });
     }
-    getSuggestions(query: string): DefinitionChoice[] {
-        const normalized = query.toLocaleLowerCase();
-        return this.choices.filter((choice) => choice.filePath.toLocaleLowerCase().includes(normalized));
-    }
-    renderSuggestion(choice: DefinitionChoice, element: HTMLElement) {
-        element.createEl('div', { text: choice.filePath });
-        element.createEl('small', { text: `Line ${choice.location.range.start.line + 1}` });
-    }
-    onChooseSuggestion(choice: DefinitionChoice) { this.settle(choice); }
-    onClose() { this.settle(null); }
-    private settle(choice: DefinitionChoice | null) {
-        if (this.settled)
-            return;
-        this.settled = true;
-        this.finish(choice);
-    }
+    return targets;
 }
 function afterOrEqual(a: Position, b: Position): boolean {
     return a.line > b.line || (a.line === b.line && a.character >= b.character);
@@ -90,6 +78,7 @@ export class LanguageLsp {
         this.runtime=opts.runtime;
         const jump = (view: EditorView) => this.jump(view);
         this.editorExtension = [
+            symbolPopupExtension,
             hoverTooltips(this.opts.app),
             keymap.of([
                 { key: 'F12', run: jump, preventDefault: true },
@@ -105,6 +94,7 @@ export class LanguageLsp {
                     if (position === null)
                         return false;
                     event.preventDefault();
+                    view.focus();
                     view.dispatch({ selection: { anchor: position } });
                     this.jump(view);
                     return true;
@@ -259,49 +249,58 @@ export class LanguageLsp {
         } | null;
         if (this.disposed || generation !== this.generation || !plugin || capabilities?.definitionProvider === false)
             return false;
-        const initialDoc = view.state.doc;
+        const request = beginSymbolRequest(view);
+        if (!request) return false;
+        const current = () => request.active() && !this.disposed && generation === this.generation && LSPPlugin.get(view) === plugin;
         const initialHead = view.state.selection.main.head;
-        const initialPosition = plugin.toPosition(initialHead) as unknown as Position;
+        const position = plugin.toPosition(initialHead) as unknown as Position;
+        const params = { textDocument: { uri: plugin.uri }, position };
+        const root = this.editorRoot;
+        const failed = (error: unknown) => this.showFailure(root ?? '', 'Symbol navigation failed', error);
+        const choose = (location: LspLocation) => {
+            if (!current()) return request.close();
+            request.close();
+            void dispatchDefinitionLocation(location, plugin.uri, view, (uri) => {
+                const file = toFilePath(uri);
+                return file ? this.opts.display(file) : Promise.resolve(null);
+            }, this.opts.beforeJump, (target, pos) => {
+                const targetPlugin = LSPPlugin.get(target);
+                return targetPlugin ? targetPlugin.fromPosition(pos, target.state.doc) : positionToOffset(pos, target.state.doc);
+            }).catch(failed);
+        };
         plugin.client.sync();
-        void plugin.client.request<unknown, LspLocation | LspLocation[] | LocationLink[] | null>('textDocument/definition', {
-            textDocument: { uri: plugin.uri }, position: initialPosition,
-        }).then(async (response) => {
-            if (this.disposed || generation !== this.generation || LSPPlugin.get(view) !== plugin || view.state.doc !== initialDoc || view.state.selection.main.head !== initialHead)
-                return;
-            const rawLocations = response ? (Array.isArray(response) ? response : [response]) : [];
-            const locations = rawLocations.map(normalizeLocation)
-                .filter((location) => toFilePath(location.uri) !== null)
-                .filter((location, index, all) => all.findIndex((other) => other.uri === location.uri && other.range.start.line === location.range.start.line &&
-                other.range.start.character === location.range.start.character) === index);
-            if (locations.length === 1 && locations[0]?.uri === plugin.uri && contains(locations[0].range, initialPosition)) {
-                this.references(view);
+        void plugin.client.request<unknown, LspLocation | LspLocation[] | LocationLink[] | null>('textDocument/definition', params).then(async response => {
+            if (!current()) return request.close();
+            const definitions = uniqueTargets(response ? (Array.isArray(response) ? response : [response]) : []);
+            const first = definitions[0]?.location;
+            if (!first) {
+                request.close();
                 return;
             }
-            const choice = await this.chooseDefinition(locations);
-            if (this.disposed || generation !== this.generation || LSPPlugin.get(view) !== plugin || view.state.doc !== initialDoc || view.state.selection.main.head !== initialHead || !choice)
+            const declaration = definitions.length === 1 && first.uri === plugin.uri && contains(first.range, position);
+            if (!declaration && definitions.length === 1) {
+                choose(first);
                 return;
-            const location = choice.location;
-            if (!location)
-                return;
-            await dispatchDefinitionLocation(location, plugin.uri, view, (uri) => { const file = toFilePath(uri); return file ? this.opts.display(file) : Promise.resolve(null); }, this.opts.beforeJump, (target, position) => {
-                const targetPlugin = LSPPlugin.get(target);
-                return targetPlugin
-                    ? targetPlugin.fromPosition(position, target.state.doc)
-                    : positionToOffset(position, target.state.doc);
-            });
-        }).catch((error: unknown) => this.showFailure(path.dirname(toFilePath(plugin.uri) ?? ''), 'Find definition failed', error));
-        return true;
-    }
-    private chooseDefinition(locations: LspLocation[]): Promise<DefinitionChoice | null> {
-        const choices = locations.flatMap((location) => {
-            const filePath = toFilePath(location.uri);
-            return filePath ? [{ location, filePath }] : [];
+            }
+            let targets = definitions;
+            if (declaration) {
+                const usages = await plugin.client.request<unknown, LspLocation[] | null>('textDocument/references', {
+                    ...params, context: { includeDeclaration: false },
+                });
+                if (!current()) return request.close();
+                // Some servers still return the declaration even when asked to omit it.
+                targets = uniqueTargets(usages ?? []).filter(({ location }) =>
+                    location.uri !== plugin.uri || !contains(location.range, position));
+            }
+            const word = view.state.wordAt(initialHead);
+            const symbol = word ? view.state.sliceDoc(word.from, word.to) : '';
+            const title = declaration ? 'Usages' : 'Definitions';
+            showSymbolPopup(view, symbol ? `${title} of ${symbol}` : title, targets, plugin.client.workspace, root, request.close, choose);
+        }).catch((error: unknown) => {
+            if (current()) failed(error);
+            request.close();
         });
-        if (choices.length === 1)
-            return Promise.resolve(choices[0] ?? null);
-        if (!choices.length)
-            return Promise.resolve(null);
-        return new Promise((resolve) => new DefinitionChooser(this.opts.app, choices, resolve).open());
+        return true;
     }
     private references(view: EditorView): boolean {
         const generation = this.generation;

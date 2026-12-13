@@ -1,12 +1,18 @@
-import { folderNames, folderNamesExpanded, folderSvg } from './materialFolderIconData.ts';
+import { folderAliases, folderSvg } from './materialFolderIconData.ts';
 
+// Material uses the same five spellings and the same open suffix for every alias.
+const icons = new Map<string, string>();
+for (const [id, aliases] of Object.entries(folderAliases)) {
+	for (const name of aliases) {
+		for (const key of [name, '.' + name, '_' + name, '-' + name, '__' + name + '__']) icons.set(key, id);
+	}
+}
 const urls = new Map<string, string>();
 
 /** Material Icon Theme folder artwork, bundled locally with no editor dependency. */
 export function folderIcon(name: string, expanded: boolean) {
-	const key = name.toLowerCase();
-	const names = expanded ? folderNamesExpanded : folderNames;
-	const id = Object.prototype.hasOwnProperty.call(names, key) ? names[key]! : expanded ? 'folder-open' : 'folder';
+	const base = icons.get(name.toLowerCase()) ?? 'folder';
+	const id = expanded ? base + '-open' : base;
 	let url = urls.get(id);
 	if (!url) {
 		url = `url("data:image/svg+xml,${encodeURIComponent(folderSvg[id]!)}")`;

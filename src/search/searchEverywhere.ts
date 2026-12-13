@@ -4,8 +4,7 @@ import { promises as fs } from 'fs';
 import { fileURLToPath } from 'url';
 import { createFileMatcher } from './fileSearchMatching.ts';
 import { type SearchMatch, type SearchOptions } from './searchEngine.ts';
-import { containsFile, searchRoots } from '../files/index.ts';
-import { isExcludedFile } from '../files/index.ts';
+import { FileScope, searchRoots } from '../files/index.ts';
 import type { LspSymbol } from '../language/index.ts';
 
 export const SEARCH_TABS = ['all', 'files', 'classes', 'symbols', 'actions', 'text'] as const;
@@ -80,18 +79,12 @@ export function symbolResults(root: string, symbols: LspSymbol[], query: string,
 	return ranked.sort((a, b) => b.score - a.score || a.result.name.localeCompare(b.result.name)).map(({ result }) => result);
 }
 
-async function recentResults(context: EverywhereContext, worktrees: string[], signal: AbortSignal, excluded = context.search.exclusionPolicy()): Promise<EverywhereResult[]> {
+async function recentResults(context: EverywhereContext, scope: FileScope, signal: AbortSignal): Promise<EverywhereResult[]> {
 	const files = await Promise.all([...new Set(context.recentFiles)].map(async (filePath) => {
 		const relative = path.relative(context.root, filePath);
-		const parts = relative.split(path.sep);
-		if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
-		// eslint-disable-next-line obsidianmd/hardcoded-config-path -- Match file index exclusions.
-		if (parts.some((part) => ['.git', '.obsidian', 'node_modules'].includes(part))) return null;
-		if (!context.showHidden && parts.some((part) => part.startsWith('.'))) return null;
-		if ((excluded ? excluded.matches(parts.join('/')) : isExcludedFile(parts.join('/')))) return null;
-		if (!context.includeWorktrees && (parts.some((part) => ['worktrees', '.worktrees'].includes(part))
-			|| parts.join('/').includes('.claude/worktrees/')
-			|| worktrees.some((root) => filePath === root || filePath.startsWith(`${root}${path.sep}`)))) return null;
+		if (!relative || !scope.allows('filename', relative)) return null;
+		// The filename inventory includes hidden paths so changing visibility needs no rebuild.
+		if (!context.showHidden && relative.split(path.sep).some(part => part.startsWith('.'))) return null;
 		try { return !signal.aborted && (await fs.stat(filePath)).isFile() ? fileResult(context.root, filePath) : null; }
 		catch { return null; }
 	}));
@@ -102,13 +95,16 @@ async function recentResults(context: EverywhereContext, worktrees: string[], si
 export async function searchEverywhere(context: EverywhereContext, tab: SearchTab, query: string,
 	options: Omit<SearchOptions, 'query'>, signal: AbortSignal, publish: (batch: EverywhereBatch) => void): Promise<void> {
 	context = { ...context, roots: context.roots ? [...context.roots] : undefined, recentFiles: [...context.recentFiles], actions: [...context.actions] };
- options = { ...options };
- const excluded = context.search.exclusionPolicy();
+	options = { ...options };
+	const excludedFiles = context.search.exclusionPolicy();
+	const scopeFor = (root: string, worktreeRoots: string[]) => new FileScope(root, {
+		showHidden: context.showHidden, includeWorktrees: context.includeWorktrees, excludedFiles, worktreeRoots,
+	});
 	const tasks: Promise<void>[] = [];
 	const roots = searchRoots(context.roots ?? [context.root]);
 	const limit = Math.max(1, options.limit ?? 200);
- const sessions = new Map(roots.map(root => [root, context.search.begin(root,
-  { ...options, query, includeWorktrees: context.includeWorktrees, showHidden: context.showHidden }, signal)]));
+	const sessions = new Map(roots.map(root => [root, context.search.begin(root,
+		{ ...options, query, includeWorktrees: context.includeWorktrees, showHidden: context.showHidden }, signal)]));
 	const scoped = async (search: (root: string) => Promise<Omit<EverywhereBatch, 'category'>>) => {
 		const batches = await Promise.allSettled(roots.map(search));
 		const results: EverywhereResult[] = [];
@@ -148,7 +144,7 @@ export async function searchEverywhere(context: EverywhereContext, tab: SearchTa
 		const batch = await scoped(async (root) => {
 			if (!query.trim() && tab === 'all') {
 				const worktreeRoots = await sessions.get(root)!.worktreeRoots();
-				return { results: await recentResults({ ...context, root }, worktreeRoots, signal, excluded) };
+				return { results: await recentResults({ ...context, root }, scopeFor(root, worktreeRoots), signal) };
 			}
 			const result = await sessions.get(root)!.files({matchMode:'fuzzy',limit});
 			return { results: result.files.map((file) => fileResult(root, file)), total: result.total, truncated: result.truncated };
@@ -170,14 +166,9 @@ export async function searchEverywhere(context: EverywhereContext, tab: SearchTa
 		run(tab === 'classes' ? 'classes' : 'symbols', async () => {
 			const batch = await scoped(async (root) => {
 				const [symbols, trees] = await Promise.all([context.symbols!(query, root), sessions.get(root)!.worktreeRoots()]);
-				const results = symbolResults(root, symbols, query, tab === 'classes').filter((result) => {
-					const relative = path.relative(root, result.filePath!);
-					const parts = relative.split(path.sep);
-					if (!context.includeWorktrees && (parts.some(name => name === 'worktrees' || name === '.worktrees')
-						|| trees.some(tree => containsFile(tree, result.filePath!)))) return false;
-					return containsFile(root, result.filePath!) && (context.showHidden || !parts.some((part) => part.startsWith('.')))
-						&& !(excluded ? excluded.matches(parts.join('/')) : isExcludedFile(parts.join('/')));
-				});
+				const scope = scopeFor(root, trees);
+				const results = symbolResults(root, symbols, query, tab === 'classes')
+					.filter(result => scope.allows('tree', path.relative(root, result.filePath!)));
 				return { results, total: results.length };
 			});
 			const match = createFileMatcher(query);

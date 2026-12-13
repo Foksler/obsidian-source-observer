@@ -1,6 +1,7 @@
 import { Component, MarkdownRenderer, type App } from 'obsidian';
 import type { Extension } from '@codemirror/state';
 import { hoverTooltip, tooltips, type EditorView, type Tooltip } from '@codemirror/view';
+import { hasSymbolPopup } from './symbolPopup.ts';
 import { LSPPlugin } from '@codemirror/lsp-client';
 import { createHoverLifecycle, hoverContentsToMarkdown, hoverTooltipRect, hoverTooltipWidth, renderHoverContent, type HoverContents } from './hoverMarkdown.ts';
 
@@ -17,7 +18,7 @@ export function hoverTooltips(app: App): Extension {
 	});
 	const hover = hoverTooltip(async (view: EditorView, pos: number): Promise<Tooltip | null> => {
 		const plugin = LSPPlugin.get(view);
-		if (!plugin) return null;
+		if (!plugin || hasSymbolPopup(view)) return null;
 
 		const sourceDoc = view.state.doc;
 		const sourceUri = plugin.uri;
@@ -34,7 +35,7 @@ export function hoverTooltips(app: App): Extension {
 		} catch {
 			return null;
 		}
-		if (!result || view.state.doc !== sourceDoc || plugin.uri !== sourceUri || LSPPlugin.get(view) !== plugin || !view.dom.isConnected) return null;
+		if (!result || hasSymbolPopup(view) || view.state.doc !== sourceDoc || plugin.uri !== sourceUri || LSPPlugin.get(view) !== plugin || !view.dom.isConnected) return null;
 
 		const markdown = hoverContentsToMarkdown(result.contents);
 		const dom = view.dom.ownerDocument.createElement('div');
@@ -46,7 +47,7 @@ export function hoverTooltips(app: App): Extension {
 		} catch {
 			dom.textContent = markdown;
 		}
-		if (view.state.doc !== sourceDoc || plugin.uri !== sourceUri || LSPPlugin.get(view) !== plugin || !view.dom.isConnected) {
+		if (hasSymbolPopup(view) || view.state.doc !== sourceDoc || plugin.uri !== sourceUri || LSPPlugin.get(view) !== plugin || !view.dom.isConnected) {
 			return null;
 		}
 

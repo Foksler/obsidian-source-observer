@@ -40,40 +40,27 @@ export function excludedFileRgGlobs(globs: readonly string[]): string[] {
 		: [`!**/${glob}`, `!**/${glob}/**`]);
 }
 
-// The filename index and content search share the plugin-wide rule.
-let activeKey = '';
-let activeMatcher: ExcludedFileMatcher = () => false;
-let activeRgGlobs: string[] = [];
+/** Immutable rules captured before any asynchronous scan. */
+export interface ExclusionPolicy {
+	readonly key: string;
+	readonly matches: ExcludedFileMatcher;
+	readonly rgGlobs: readonly string[];
+}
 
-/** Replaces the plugin-wide exclusions; returns whether they changed. */
+export function createExclusionPolicy(globs: readonly string[]): ExclusionPolicy {
+	return Object.freeze({
+		key: JSON.stringify(globs),
+		matches: createExcludedFileMatcher(globs),
+		rgGlobs: Object.freeze(excludedFileRgGlobs(globs)),
+	});
+}
+
+let active = createExclusionPolicy([]);
+
 export function setExcludedFiles(globs: readonly string[]): boolean {
-	const key = globs.join('\n');
-	if (key === activeKey) return false;
-	activeKey = key;
-	activeMatcher = createExcludedFileMatcher(globs);
-	activeRgGlobs = excludedFileRgGlobs(globs);
+	if (active.key === JSON.stringify(globs)) return false;
+	active = createExclusionPolicy(globs);
 	return true;
 }
 
-export function isExcludedFile(relativePath: string): boolean {
-	return activeMatcher(relativePath);
-}
-
-export function activeExcludedFileRgGlobs(): readonly string[] {
-	return activeRgGlobs;
-}
-
-/** Immutable rules captured before any asynchronous scan. */
-export interface ExclusionPolicy {
- readonly key: string;
- readonly matches: ExcludedFileMatcher;
- readonly rgGlobs: readonly string[];
-}
-export function createExclusionPolicy(globs: readonly string[]): ExclusionPolicy {
- const snapshot = [...globs];
- return Object.freeze({ key: JSON.stringify(snapshot), matches: createExcludedFileMatcher(snapshot),
-  rgGlobs: Object.freeze(excludedFileRgGlobs(snapshot)) });
-}
-export function activeExclusionPolicy(): ExclusionPolicy {
- return Object.freeze({ key: activeKey, matches: activeMatcher, rgGlobs: Object.freeze([...activeRgGlobs]) });
-}
+export function activeExclusionPolicy(): ExclusionPolicy { return active; }

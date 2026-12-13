@@ -382,25 +382,8 @@ export class FileTree {
 				if (seq !== this.searchSeq || this.disposed) return;
 			}
 			const fullPath = matches[i]!;
-			const rel = path.relative(this.rootPath, fullPath);
-			const row = this.container.createDiv({ cls: 'so-tree-row so-tree-file' });
-			this.prepareRow(row, fullPath, false);
-			row.setCssProps({ '--so-indent': '6px' });
-			row.createSpan({ cls: 'so-tree-chevron', attr: { 'aria-hidden': 'true' } });
-			const iconEl = row.createSpan({ cls: 'so-tree-icon' });
-			const [icon, cls] = fileIcon(path.basename(fullPath));
-			setIcon(iconEl, icon);
-			iconEl.addClass(cls);
-			row.createSpan({ cls: 'so-tree-label', text: rel });
-			row.title = fullPath;
-			this.decorateGitRow(row);
-			row.addEventListener('click', () => {
-				this.container.querySelectorAll('.so-tree-row-active').forEach((el) =>
-					el.removeClass('so-tree-row-active'),
-				);
-				row.addClass('so-tree-row-active');
-				this.onSelect(fullPath);
-			});
+			this.renderNode({ name: path.basename(fullPath), fullPath, isDir: false, expanded: false },
+				this.container, 0, path.relative(this.rootPath, fullPath));
 		}
 		this.rendered = { files: matches, truncated };
 		if (truncated) {
@@ -471,7 +454,7 @@ export class FileTree {
 		});
 	}
 
-	private renderNode(node: TreeNode, parent: HTMLElement, depth: number) {
+	private renderNode(node: TreeNode, parent: HTMLElement, depth: number, label = node.name) {
 		const row = parent.createDiv({ cls: 'so-tree-row' });
 		this.prepareRow(row, node.fullPath, node.isDir, node.link?.resolved);
 		row.setCssProps({ '--so-indent': `${depth * 14 + 6}px` });
@@ -522,14 +505,9 @@ export class FileTree {
 			const [icon, cls] = fileIcon(node.name);
 			setIcon(iconEl, icon);
 			iconEl.addClass(cls);
-			row.createSpan({ cls: 'so-tree-label', text: node.name });
-			row.addEventListener('click', () => {
-				this.container.querySelectorAll('.so-tree-row-active').forEach((el) =>
-					el.removeClass('so-tree-row-active'),
-				);
-				row.addClass('so-tree-row-active');
-				this.onSelect(node.fullPath);
-			});
+			row.createSpan({ cls: 'so-tree-label', text: label });
+			row.title = node.fullPath;
+			row.addEventListener('click', () => this.onSelect(node.fullPath));
 		}
 		if (node.link) {
 			row.addClass('so-tree-symlink');

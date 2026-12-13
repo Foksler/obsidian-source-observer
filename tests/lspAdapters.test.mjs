@@ -250,3 +250,143 @@ test('shared client background-first never captures F12 display of either editor
   b.jumpToDefinition(editorB);await tick();b.dispose();pending.shift()();await tick();assert.equal(calls.length,2);
  }finally{editorA.destroy();editorB.destroy();a.dispose();b.dispose();background.dispose();client.workspace.dispose();client.disconnect();await dom.dispose();}
 });
+
+test('Cmd-click on PHP declarations opens inline usages and on calls goes directly to the definition', {timeout: 30000}, async () => {
+	const dom = await editorHarness(), root = await fixtures('inline'), runtime = createTestLanguageRuntime();
+	const source = [
+		'<?php',
+		'final class DefaultDialect {',
+		'    private const string LABELLED_PAIR_PATTERN = "a";',
+		'    public function process() { return self::LABELLED_PAIR_PATTERN; }',
+		'    public function run() { $this->process(); $this->process(); }',
+		'}',
+		'$dialect = new DefaultDialect();',
+	].join('\n');
+	const file = path.join(root, 'DefaultDialect.php');
+	await writeFile(file, source);
+	await writeFile(path.join(root, 'composer.json'), '{}');
+	const calls = [], remembered = [];
+	const navigation = new LspNavigation({...options, runtime, beforeJump: () => remembered.push(view.state.selection.main.head)},
+		[phpAdapter(process.execPath, intelephense, '')]);
+	navigation.setWorkspaceRoot(root);
+	const view = new EditorView({parent: dom.container(), doc: source, extensions: navigation.extensionFor(file)});
+	const client = LSPPlugin.get(view).client;
+	const request = client.request.bind(client);
+	client.request = (method, params) => { calls.push([method, params]); return request(method, params); };
+	const popup = () => view.dom.querySelector('.so-symbol-popup');
+	const rows = () => [...view.dom.querySelectorAll('.so-symbol-row')];
+	const cmdClick = pos => {
+		view.posAtCoords = () => pos;
+		view.contentDOM.dispatchEvent(new window.MouseEvent('mousedown', {bubbles: true, cancelable: true, metaKey: true, button: 0}));
+	};
+	const key = key => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+	const until = async predicate => {
+		for (let i = 0; i < 250; i++) {
+			if (predicate()) return;
+			await new Promise(resolve => setTimeout(resolve, 10));
+		}
+		assert.fail(JSON.stringify({calls, popup:popup()?.textContent, cursor:view.state.selection.main.head}));
+	};
+	try {
+		await client.initializing;
+		await navigation.symbols(undefined, file);
+		const declaration = source.indexOf('LABELLED_PAIR_PATTERN');
+		const usage = source.lastIndexOf('LABELLED_PAIR_PATTERN');
+		cmdClick(declaration + 4);
+		await until(() => popup()?.querySelector('strong'));
+		assert.equal(rows().length, 1);
+		assert.match(popup().textContent, /Usages of LABELLED_PAIR_PATTERN/);
+		assert.match(rows()[0].textContent, /DefaultDialect.php:4.*self::LABELLED_PAIR_PATTERN/);
+		assert.equal(view.dom.querySelector('.cm-panels, .cm-lsp-reference-panel'), null);
+		assert.equal(calls.filter(([method]) => method === 'textDocument/references').length, 1);
+		assert.equal(calls.at(-1)[1].context.includeDeclaration, false);
+		rows()[0].click();
+		assert.equal(view.state.selection.main.head, usage);
+		assert.deepEqual(remembered, [declaration + 4]);
+		assert.equal(popup(), null);
+		cmdClick(usage + 1);
+		await until(() => view.state.selection.main.head === declaration);
+		assert.equal(popup(), null);
+		cmdClick(source.indexOf('process') + 1);
+		await until(() => rows().length === 2);
+		assert.equal(document.activeElement, popup().querySelector('[role=listbox]'));
+		rows()[1].scrollIntoView = () => {};
+		key('ArrowDown');
+		assert.equal(rows()[1].getAttribute('aria-selected'), 'true');
+		key('Enter');
+		assert.equal(view.state.selection.main.head, source.lastIndexOf('process'));
+		cmdClick(source.indexOf('DefaultDialect') + 1);
+		await until(() => rows().length === 1);
+		assert.match(rows()[0].textContent, /DefaultDialect.php:7/);
+		key('Escape');
+		assert.equal(popup(), null);
+		assert.equal(view.hasFocus, true);
+		assert.equal(remembered.length, 3);
+	} finally {
+		view.destroy();
+		navigation.dispose();
+		await runtime.dispose();
+		await dom.dispose();
+	}
+});
+
+test('symbol chooser cancels stale replies, deduplicates results and routes cross-file choices', async () => {
+	const dom = await editorHarness(), opened = [], pending = [];
+	const client = new LSPClient({workspace: c => new ViewerWorkspace(c, async () => null, () => 'php', async () => '    call();')});
+	const runtime = {acquire: () => ({value: {endpoint: {client, workspace: client.workspace}},
+		ready: Promise.resolve(), current: true, release() {}})};
+	const navigation = new LspNavigation({...options, runtime, display: async file => {opened.push(file); return null;}},
+		[{...phpAdapter('', '', ''), projectRoot: () => '/root'}]);
+	navigation.setWorkspaceRoot('/root');
+	const view = new EditorView({parent: dom.container(), doc: 'call', extensions: navigation.extensionFor('/root/src.php')});
+	const tick = () => new Promise(resolve => setImmediate(resolve));
+	const target = name => ({uri: 'file:///root/' + name + '.php', range: {start: {line: 0, character: 4}, end: {line: 0, character: 8}}});
+	const decl = {uri: 'file:///root/src.php', range: {start: {line: 0, character: 0}, end: {line: 0, character: 4}}};
+	const popup = () => view.dom.querySelector('.so-symbol-popup');
+	client.request = method => new Promise(resolve => pending.push({method, resolve}));
+	const answer = async (method, result) => {
+		const next = pending.shift();
+		assert.equal(next.method, 'textDocument/' + method);
+		next.resolve(result);
+		await tick();
+	};
+	try {
+		navigation.jumpToDefinition(view);
+		await answer('definition', decl);
+		document.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'Escape'}));
+		await answer('references', [target('late')]);
+		assert.equal(popup(), null);
+		navigation.jumpToDefinition(view);
+		await answer('definition', decl);
+		await answer('references', [decl, target('one'), target('one'), target('two')]);
+		assert.equal(popup().querySelectorAll('[role=option]').length, 2);
+		assert.equal(popup().querySelector('strong').textContent, 'call');
+		document.body.dispatchEvent(new window.MouseEvent('mousedown', {bubbles: true}));
+		assert.equal(popup(), null);
+		navigation.jumpToDefinition(view);
+		await answer('definition', [target('first'), target('second')]);
+		assert.match(popup().textContent, /Definitions of call/);
+		document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', {key:'s', bubbles:true}));
+		assert.equal(popup().querySelectorAll('[role=option]').length, 2);
+		document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', {key:'e', bubbles:true}));
+		assert.equal(popup().querySelectorAll('[role=option]').length, 1);
+		popup().querySelector('[role=option]').click();
+		assert.deepEqual(opened, ['/root/second.php']);
+		assert.equal(popup(), null);
+		navigation.jumpToDefinition(view);
+		await answer('definition', decl);
+		await answer('references', []);
+		assert.match(popup().textContent, /No usages found/);
+		view.dispatch({selection: {anchor: 2}});
+		assert.equal(popup(), null);
+		navigation.jumpToDefinition(view);
+		view.destroy();
+		await answer('definition', target('stale'));
+		assert.deepEqual(opened, ['/root/second.php']);
+	} finally {
+		view.destroy();
+		navigation.dispose();
+		client.workspace.dispose();
+		await dom.dispose();
+	}
+});
