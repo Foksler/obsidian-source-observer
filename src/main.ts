@@ -1,6 +1,6 @@
 import { Events, FileSystemAdapter, Notice, Platform, Plugin } from 'obsidian';
 import * as path from 'path';
-import { DEFAULT_SETTINGS, normalizeShortcuts, type SourceObserverSettings } from './app/index.ts';
+import { DEFAULT_SETTINGS, normalizeShortcuts, resolveSourceLink, type SourceObserverSettings } from './app/index.ts';
 import { DesktopActions, LanguageConnection, type ElectronFileActions } from './desktop/index.ts';
 import { DocumentStore } from './documents/index.ts';
 import {
@@ -61,6 +61,8 @@ export default class SourceObserverPlugin extends Plugin {
 		this.registerView(VIEW_TYPE, (leaf) => new SourceObserverView(leaf, this));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { void this.explorerDock.setActiveLeaf(leaf); }));
 
+		this.registerObsidianProtocolHandler('source-observer', params => this.openSourceLink(params));
+
 		this.addRibbonIcon('code-2', 'Source observer', () => { void this.activateView(); });
 
 		this.addCommand({ id: 'open', name: 'Open', callback: () => { void this.activateView(); } });
@@ -97,11 +99,24 @@ export default class SourceObserverPlugin extends Plugin {
 		if (!existing) await leaf.setViewState({ type: VIEW_TYPE, active: true });
 		await workspace.revealLeaf(leaf);
 		await this.explorerDock.activate(leaf.view);
+		return leaf.view;
+	}
+
+	private async openSourceLink(params: Record<string, string>) {
+		try {
+			const target = resolveSourceLink(params, this.app.vault.getName(), this.settings);
+			if (!target) {
+				new Notice('Invalid source link. Check the file, position and open folders.');
+				return;
+			}
+			const view = await this.activateView();
+			if (view instanceof SourceObserverView && await view.openSourceLink(target)) return;
+		} catch { /* Report navigation failures without exposing local paths. */ }
+		new Notice('Could not open this source location.');
 	}
 
 	private async withView(action: (view: SourceObserverView) => void) {
-		await this.activateView();
-		const view = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0]?.view;
+		const view = await this.activateView();
 		if (view instanceof SourceObserverView) action(view);
 	}
 

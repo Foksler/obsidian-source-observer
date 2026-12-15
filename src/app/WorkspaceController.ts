@@ -57,8 +57,10 @@ export class WorkspaceController {
 		if (dir === this.state.activeFolder) {
 			this.ports.presentFolders(); await this.ports.persistFolders(); return ticket.current();
 		}
+		// Closing an inactive tab during document preparation does not invalidate the folder ticket.
+		const wasOpen = this.state.folders.includes(dir);
 		if (!prepared && !await ticket.prepare(() => this.ports.prepareDocument())) return false;
-		if (!ticket.current()) return false;
+		if (!ticket.current() || (wasOpen && !this.state.folders.includes(dir))) return false;
 		const previous = this.state.activeFolder;
 		const previousSession = previous && previous !== closing?.path && this.state.folders.includes(previous) ? this.ports.captureFolder() : null;
 		const session = this.state.sessions.get(dir);

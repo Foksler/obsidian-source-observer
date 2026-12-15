@@ -1,0 +1,16 @@
+id = "local.source-observer"
+name = "Source Observer links"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+platforms = ["macos"]
+
+[[actions]]
+id = "open"
+title = "Open in Source Observer"
+command = ["node", "open.mjs"]
+
+[[link_handlers]]
+id = "source"
+title = "Open source location"
+pattern = '^https://so\.invalid/#[^/\s:?#&]+(?:/[^/\s:?#&]+)+:[1-9][0-9]*:[1-9][0-9]*$'
+action = "open"

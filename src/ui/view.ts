@@ -1,6 +1,6 @@
 import { FileScope, containsFile, type FileObservation, type NewEntryKind } from '../files/index.ts';
 import { clearWorktreeCaches, getFileDiff } from '../git/index.ts';
-import { WorkspaceController, WorkspaceTransitions, normalizeShortcuts } from '../app/index.ts';
+import { WorkspaceController, WorkspaceTransitions, normalizeShortcuts, verifySourceTarget, type SourceTarget } from '../app/index.ts';
 import { WorkspaceSession, normalizeFolderWorkspace } from '../workspace/index.ts';
 import { ItemView, WorkspaceLeaf, Notice, Scope, Platform, setIcon } from 'obsidian';
 import * as fs from 'fs';
@@ -366,14 +366,18 @@ export class SourceObserverView extends ItemView {
 		await this.workspaceController.open(valid);
 	}
 
-	private persistFolders() {
-		this.plugin.settings.openedFolderPaths = [...this.workspaceSession.folders];
-		this.plugin.settings.lastOpenedPath = this.workspaceSession.activeFolder;
-		return this.plugin.saveSettings();
+	private async persistFolders() {
+		const { folders, activeFolder } = this.workspaceSession;
+		const { openedFolderPaths, lastOpenedPath } = this.plugin.settings;
+		if (activeFolder === lastOpenedPath && openedFolderPaths?.length === folders.length
+			&& folders.every((folder, i) => folder === openedFolderPaths[i])) return;
+		this.plugin.settings.openedFolderPaths = [...folders];
+		this.plugin.settings.lastOpenedPath = activeFolder;
+		await this.plugin.saveSettings();
 	}
 
 	private async closeFolder(dir: string) { await this.workspaceController.close(dir); }
-	private async activateFolder(dir: string) { await this.workspaceController.activate(dir); }
+	private activateFolder(dir: string) { return this.workspaceController.activate(dir); }
 
 	private fileScope() {
 		const { showHidden, includeWorktrees, excludedFiles } = this.plugin.settings;
@@ -629,21 +633,38 @@ export class SourceObserverView extends ItemView {
 		this.everywhere.open();
 	}
 
+	async openSourceLink(target: SourceTarget): Promise<boolean> {
+		if (!target.line || !this.workspaceSession.folders.includes(target.rootPath)) return false;
+		return this.openFileResult(target, () => this.workspaceSession.folders.includes(target.rootPath) && verifySourceTarget(target));
+	}
+
 	private async openSearchResult(result: EverywhereResult) {
 		if (this.closed) return;
 		if (result.action) { result.action.run(); return; }
-		if (!result.filePath) return;
-		if (result.rootPath && result.rootPath !== this.workspaceSession.activeFolder) await this.activateFolder(result.rootPath);
-		if (this.closed || (result.rootPath && this.workspaceSession.activeFolder !== result.rootPath)) return;
-		const folderRequest = this.workspaceSession.folderGeneration;
-		if (!result.line) await this.openTab({ filePath: result.filePath, kind: 'code' });
+		await this.openFileResult(result);
+	}
+
+	private async openFileResult(
+		{ rootPath, filePath, line, column }: Partial<SourceTarget>,
+		verify?: () => boolean,
+	): Promise<boolean> {
+		const state = this.workspaceSession;
+		if (this.closed || !filePath) return false;
+		if (rootPath && rootPath !== state.activeFolder && !await this.activateFolder(rootPath)) return false;
+		const generation = state.folderGeneration;
+		const current = () => !this.closed && generation === state.folderGeneration && (!rootPath || state.activeFolder === rootPath);
+		if (!current()) return false;
+		if (!line) await this.openTab({ filePath, kind: 'code' });
 		else {
 			if (this.plugin.explorerDock?.isDocked(this)) await this.app.workspace.revealLeaf(this.leaf);
-			++this.workspaceSession.contentGeneration;
-			this.codePane.rememberPosition();
-			await this.codePane.openAt(result.filePath, result.line, result.column ?? 1);
+			const canOpen = verify ? () => current() && verify() : current;
+			if (!canOpen()) return false;
+			++state.contentGeneration;
+			if (!await this.codePane.openAt(filePath, line, column ?? 1, undefined, canOpen)) return false;
 		}
-		if (!this.closed && folderRequest === this.workspaceSession.folderGeneration) this.codePane.focus();
+		if (!current()) return false;
+		this.codePane.focus();
+		return true;
 	}
 
 	private clearSearchLsps() {

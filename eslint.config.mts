@@ -24,7 +24,7 @@ export default tseslint.config(
 			},
 			parserOptions: {
 				projectService: {
-					allowDefaultProject: ['eslint.config.mts', 'manifest.json'],
+					allowDefaultProject: ['eslint.config.mts', 'manifest.json', 'integrations/herdr/open.mjs'],
 				},
 				tsconfigRootDir: import.meta.dirname,
 				extraFileExtensions: ['.json'],
@@ -32,6 +32,10 @@ export default tseslint.config(
 		},
 	},
 	...obsidianmd.configs.recommended,
+	{
+		files: ['integrations/herdr/open.mjs'],
+		languageOptions: { parser: tseslint.parser, globals: globals.node },
+	},
 	{
 		plugins: { import: importPlugin },
 		// @codemirror/* and @lezer/* are Obsidian-provided externals (not bundled).

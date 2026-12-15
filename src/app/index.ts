@@ -5,3 +5,5 @@ export {DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, normalizeShortcuts, sameShortcut, s
 export type {SearchShortcuts, ShortcutAction} from './Shortcuts.ts';
 export {WorkspaceController} from './WorkspaceController.ts';
 export {WorkspaceTransitions} from './WorkspaceTransitions.ts';
+export {resolveSourceLink, verifySourceTarget} from './SourceLink.ts';
+export type {SourceTarget} from './SourceLink.ts';

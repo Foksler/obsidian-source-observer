@@ -1,6 +1,6 @@
 import { FileObservationRuntime, nodeObservationEnvironment } from '../src/files/FileObservation.ts';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -372,11 +372,83 @@ test('choosing text in another folder switches sessions before opening the exact
 	const { view, codePane } = setupView(a, [a, b]);
 	codePane.state = { name: 'A', currentPath: `${a}/A.php`, location: { line: 19, column: 8 } };
 	const visits = [];
-	codePane.openAt = async (filePath, line, column) => { visits.push({ root: view.workspaceSession.activeFolder, filePath, line, column }); };
+	codePane.openAt = async (filePath, line, column) => { visits.push({ root: view.workspaceSession.activeFolder, filePath, line, column }); return {}; };
 	codePane.focus = () => { visits.push('focused'); };
 	await view.openSearchResult({ rootPath: b, filePath: `${b}/B.php`, line: 37, column: 11 });
 	assert.deepEqual(visits, [{ root: b, filePath: `${b}/B.php`, line: 37, column: 11 }, 'focused']);
 	assert.equal(view.workspaceSession.sessions.get(a).editor.location.line, 19);
+});
+
+async function sourceLinkFixture() {
+	const a = await mkdtemp(path.join(tempDir, 'first-'));
+	const b = await mkdtemp(path.join(tempDir, 'second-'));
+	const target = { rootPath: b, filePath: path.join(b, 'source sample.ts'), line: 2, column: 7 };
+	await writeFile(target.filePath, '// sample\nconst answer = 42;\n');
+	const { view, codePane, editorTabs } = setupView(a, [a, b]);
+	const visits = [];
+	view.changes.select = () => {};
+	codePane.openAt = async (filePath, line, column) => {
+		visits.push({ rootPath: view.workspaceSession.activeFolder, filePath, line, column });
+		view.fileShown(filePath);
+		return {};
+	};
+	codePane.focus = () => visits.push('focused');
+	return { a, b, target, view, codePane, editorTabs, visits };
+}
+
+test('source links use the existing folder and code tab, preserve history and never dispatch actions', async () => {
+	const { a, b, target, view, codePane, editorTabs, visits } = await sourceLinkFixture();
+	codePane.state.location = { line: 5, column: 3 };
+	assert.equal(await view.openSourceLink({ ...target, action: { run: () => assert.fail('Unexpected action') } }), true);
+	assert.equal(await view.openSourceLink(target), true);
+	assert.deepEqual(visits, [target, 'focused', target, 'focused']);
+	assert.deepEqual(view.workspaceSession.folders, [a, b]);
+	assert.deepEqual(view.workspaceSession.sessions.get(a).editor.location, { line: 5, column: 3 });
+	assert.deepEqual(editorTabs.state.tabs, [{ filePath: target.filePath, kind: 'code' }]);
+});
+
+test('source links respect cancelled saves during folder and file switches', async () => {
+	const { a, b, target, view, codePane, visits } = await sourceLinkFixture();
+	codePane.state.dirty = true;
+	codePane.prepareToLeave = async () => false;
+	assert.equal(await view.openSourceLink(target), false);
+	assert.equal(view.workspaceSession.activeFolder, a);
+	assert.equal(codePane.state.dirty, true);
+	assert.deepEqual(codePane.restored, []);
+	view.workspaceSession.activeFolder = b;
+	codePane.openAt = async () => null;
+	assert.equal(await view.openSourceLink(target), false);
+	assert.deepEqual(visits, []);
+});
+
+test('closing a destination during a save prevents pending and subsequent links from reactivating it', async () => {
+	const { a, b, target, view, codePane, visits } = await sourceLinkFixture();
+	const saving = deferred();
+	codePane.prepareToLeave = () => saving.promise;
+	const opening = view.openSourceLink(target);
+	await view.closeFolder(b);
+	saving.resolve(true);
+	assert.equal(await opening, false);
+	assert.equal(await view.openSourceLink(target), false);
+	assert.deepEqual(view.workspaceSession.folders, [a]);
+	assert.equal(view.workspaceSession.activeFolder, a);
+	assert.deepEqual(codePane.restored, []);
+	assert.deepEqual(visits, []);
+});
+
+test('source links recheck file containment after revealing a docked leaf', async () => {
+	const { a, target, view, visits } = await sourceLinkFixture();
+	view.plugin.explorerDock = { isDocked: () => true };
+	let revealed = false;
+	view.app.workspace = { async revealLeaf() {
+		revealed = true;
+		const outside = path.join(a, 'outside.ts');
+		await rename(target.filePath, outside);
+		await symlink(outside, target.filePath);
+	} };
+	assert.equal(await view.openSourceLink(target), false);
+	assert.equal(revealed, true);
+	assert.deepEqual(visits, []);
 });
 
 test('a cancelled folder activation cannot open its stale result after the user switches elsewhere', async () => {
