@@ -35,6 +35,101 @@ The original author's MIT licence and Git history are preserved.
 4. Switch to the **Changes** panel to see modified, added, and deleted files relative to git HEAD; click any file to view its diff
 5. Use **Ctrl+P** or **Ctrl+Shift+O** for quick open (**Cmd** on macOS); use **Ctrl+Shift+F** for content search
 
+## Open a source location from a link
+
+Open a project folder in Source Observer once. The project can live outside the
+vault. For example, with the folder `callsrunner` open in the `context-docs` vault,
+this URI focuses the first digit of the Go version in `router/go.mod`:
+
+```text
+obsidian://source-observer?vault=context-docs&file=router%2Fgo.mod&line=3&column=4
+```
+
+- Include the exact vault name to route the link to the right window. Some
+  desktop builds consume it before dispatch. If omitted, Obsidian chooses
+  the vault and only that vault's open roots are eligible. Use a slash-separated
+  path with at least two components.
+  A unique open folder named by the first component wins. If `router` is open,
+  the example selects that tab and opens `go.mod`. Otherwise it looks for
+  `router/go.mod` under the open folders and requires exactly one match.
+  To select the parent explicitly, use `callsrunner/router/go.mod`.
+- Line and column default to 1. Use positive decimal integers. Columns count
+  UTF-16 code units, including one unit per tab. The editor clamps positions
+  past the end, scrolls to the caret and highlights its line. Normal autosave
+  and conflict handling apply. Cancelling a save stops navigation.
+- Encode each query value once with `encodeURIComponent`, including slashes
+  and spaces (`%2F`, `%20`). Obsidian decodes the query before dispatch.
+  Do not repeat keys. Only `vault`, `file`, `line` and `column` are supported.
+- Links cannot add folders or invoke actions. Absolute paths, dot segments,
+  symlinks, missing files, duplicate folder names and multiple matches are
+  rejected. Filename exclusions apply. Only keep folders open whose files
+  you are comfortable displaying from a link.
+
+### Codex and Herdr on macOS
+
+The optional [Herdr plugin](integrations/herdr) maps a short terminal link
+to the Obsidian URI above. It targets the `context-docs` vault on this Mac.
+Herdr 0.9.5 recognizes HTTP(S) text and explicit terminal hyperlinks.
+Codex CLI 0.177.4 does not emit a terminal hyperlink for `obsidian://`,
+and Ghostty 1.4.0 does not detect it as a bare URL. Leave `file_opener`
+unchanged.
+
+With Node.js 24.2+ on Herdr's PATH, run the following from the fork root.
+Linking registers the local directory across Herdr sessions. Keep that
+directory available and only link code you trust.
+
+```sh
+herdr plugin link "$PWD/integrations/herdr" --enabled
+herdr plugin list --plugin local.source-observer --json
+```
+
+Hold **Control (⌃)** and left-click [go.mod · 1:15](https://so.invalid/#router/go.mod:1:15)
+in a Codex reply inside Herdr with `ui.mouse_capture` enabled. The expected
+position is line 1, column 15 in `router/go.mod`. Use a short Markdown label
+so the entire destination travels with the link even in a narrow pane.
+A hard line break in a visible URL can leave Herdr with a partial address.
+
+Herdr dispatches matching clicks locally. The path and coordinates live in the
+fragment. No web server or system URL registration is needed. Opening the link
+in a browser or using Cmd-click can skip Herdr's handler. If a browser opens,
+check the modifier, mouse capture and whether the link was split. Check the
+action log with `herdr plugin log list --plugin local.source-observer --limit 3`.
+
+Suggested Codex instruction for the `callsrunner` workspace
+
+```text
+For local source references use [NAME · L:C](https://so.invalid/#PATH:L:C).
+Use a short filename for NAME. Make PATH relative to callsrunner, encode
+each segment with encodeURIComponent and keep the slashes. Prefix root-level
+files with callsrunner/. Use one-based lines and UTF-16 columns, defaulting
+to 1. Keep each Markdown link intact and outside code formatting.
+```
+
+Generate Markdown for a source reference locally with Node.js.
+
+```sh
+node -e 'const [file,l=1,c=1] = process.argv.slice(1); const parts = file.split("/"); const path = parts.map(encodeURIComponent).join("/"); console.log(`[${parts.at(-1)} · ${l}:${c}](https://so.invalid/#${path}:${l}:${c})`)' -- router/go.mod 1 15
+```
+
+To test Obsidian independently, use the direct URI. This skips Herdr and does
+not verify terminal click handling.
+
+```sh
+open 'obsidian://source-observer?vault=context-docs&file=router%2Fgo.mod&line=3&column=4'
+```
+
+To remove the integration, run `herdr plugin unlink local.source-observer`.
+This leaves the fork and the Obsidian plugin in place.
+
+**Fallback B** requires a separate local macOS app and a working click on a
+supported editor link. For example, an adapter for `cursor://file/…:3:4` could
+accept only file locations, resolve the canonical file under a fixed workspace,
+validate the coordinates and send the encoded relative URI to Obsidian using
+`NSWorkspace.open`. It must never pass URL input to a shell. Registering the
+adapter would affect other apps using that scheme and needs separate approval.
+An adapter cannot recover clicks that never reach macOS. This plugin installs
+no adapter or system handlers.
+
 ## Installation
 
 1. Copy `main.js`, `styles.css`, and `manifest.json` into `<vault>/.obsidian/plugins/source-observer/`

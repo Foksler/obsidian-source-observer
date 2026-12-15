@@ -60,6 +60,33 @@ test('discarding a conflict reloads disk and Unicode locations use one-based UTF
  assert.equal(f.pane.getEditor().state.doc.toString(), '😀hello\nsecond');
 });
 
+test('a source link rechecks permission after a save decision before reading a document', async t => {
+	const f = await fixture(t), next = path.join(f.root, 'next.ts');
+	await writeFile(next, 'first\nsecond');
+	let decide;
+	const decision = new Promise(resolve => { decide = resolve; });
+	f.pane.setSaveHandlers({ saved() {}, failed() {}, conflict: () => decision });
+	f.edit('local');
+	await writeFile(f.file, 'external');
+	let allowed = true;
+	const read = f.pane.documents.open.bind(f.pane.documents);
+	f.pane.documents.open = file => {
+		assert.ok(allowed, 'Document opened after permission was revoked');
+		return read(file);
+	};
+	const opening = f.pane.openAt(next, 2, 4, undefined, () => allowed);
+	assert.equal(f.pane.conflictPath, f.file);
+	allowed = false;
+	decide('overwrite');
+	assert.equal(await opening, null);
+	assert.equal(f.pane.getCurrentFile(), f.file);
+	assert.equal(await readFile(f.file, 'utf8'), 'local');
+	allowed = true;
+	assert.ok(await f.pane.openAt(next, 2, 4, undefined, () => allowed));
+	assert.equal(f.pane.captureLocation().line, 2);
+	assert.equal(f.pane.captureLocation().column, 4);
+});
+
 test('forgetting a trashed document cancels its scheduled save', async t => {
  const f = await fixture(t); f.edit('must not return'); await rm(f.file);
  f.pane.forgetFile(f.file); await f.pane.save();

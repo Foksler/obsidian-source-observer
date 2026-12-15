@@ -251,9 +251,9 @@ export class CodePane {
 	}
 
 	/** Opens a file and selects a one-based line/column range. */
-	async openAt(filePath: string, line: number, column = 1, endColumn?: number): Promise<EditorView | null> {
+	async openAt(filePath: string, line: number, column = 1, endColumn?: number, canOpen?: () => boolean): Promise<EditorView | null> {
 		if (this.navigation.currentPath && this.view) this.rememberPosition();
-		const view = await this.open(filePath);
+		const view = await this.open(filePath, canOpen);
 		if (!view || this.navigation.currentPath !== filePath) return null;
 		this.selectLocation({ filePath, line, column, endColumn, scrollTop: 0 });
 		return view;
@@ -271,13 +271,22 @@ export class CodePane {
 	}
 
 	/** Loads a document only after the previous buffer has a successful transition outcome. */
-	async open(filePath: string): Promise<EditorView | null> {
+	async open(filePath: string, canOpen?: () => boolean): Promise<EditorView | null> {
 		const requestId = ++this.openRequestId;
 		this.pendingPath = filePath;
-		if (!await this.prepareToLeave() || requestId !== this.openRequestId) { if (requestId === this.openRequestId) this.pendingPath = null; return null; }
+		// A save conflict can leave a source link waiting while the target changes.
+		const current = () => requestId === this.openRequestId && (!canOpen || canOpen());
+		if (!await this.prepareToLeave() || !current()) {
+			if (requestId === this.openRequestId) this.pendingPath = null;
+			return null;
+		}
 		const document = await this.documents.open(filePath);
 		if (!document || requestId !== this.openRequestId) { if (document) this.documents.release(document); return null; }
-		if (!await this.prepareToLeave() || requestId !== this.openRequestId) { this.documents.release(document); if (requestId === this.openRequestId) this.pendingPath = null; return null; }
+		if (!await this.prepareToLeave() || !current()) {
+			this.documents.release(document);
+			if (requestId === this.openRequestId) this.pendingPath = null;
+			return null;
+		}
 		this.pendingPath = null;
 		if (this.activeDocument === document && this.view) { this.documents.release(document); this.onShown(filePath); return this.view; }
 		if (this.view && this.navigation.currentPath) this.navigation.fileLocations.set(this.navigation.currentPath, {
