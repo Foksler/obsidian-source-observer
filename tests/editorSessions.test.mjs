@@ -22,7 +22,7 @@ await build({
 		name: 'obsidian-test-shim',
 		setup(buildApi) {
 			buildApi.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian-test-shim', namespace: 'test-shim' }));
-			buildApi.onLoad({ filter: /.*/, namespace: 'test-shim' }, () => ({ contents: 'export function setIcon() {}', loader: 'js' }));
+			buildApi.onLoad({ filter: /.*/, namespace: 'test-shim' }, () => ({ contents: 'export function setIcon() {} export class Component {}', loader: 'js' }));
 		},
 	}],
 });

@@ -4,6 +4,8 @@ import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirro
 import { bracketMatching } from '@codemirror/language';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { getSearchQuery, openSearchPanel, search, searchKeymap, searchPanelOpen, setSearchQuery } from '@codemirror/search';
+import { FindBar, scrollToMatch } from './findBar.ts';
+import { multipleSelections } from './multipleSelections.ts';
 import type { SyntaxTheme } from '../app/index.ts';
 import type { LspNavigation } from './lspNavigation.ts';
 import { go } from '@codemirror/lang-go';
@@ -107,6 +109,7 @@ export class CodePane {
 	private lsp: LspNavigation | null = null;
 	private shortcutConfig = normalizeShortcuts(undefined);
 	private shortcuts = new Compartment();
+	private findBar = new FindBar();
 	private navigationState?: NavigationSession;
  private get navigation() { return this.navigationState ??= new NavigationSession(); }
 	private openRequestId = 0;
@@ -229,7 +232,7 @@ export class CodePane {
 	}
 
 	findInFile(): void {
-		if (this.view) openSearchPanel(this.view);
+		if (this.view) this.findBar.open(this.view);
 	}
 
 	setShortcuts(shortcuts: SearchShortcuts) {
@@ -240,13 +243,15 @@ export class CodePane {
 	private editorBindings() {
 		const bindings = searchKeymap.filter((binding) => binding.key !== 'Mod-f');
 		for (const [action, run] of [
-			['findInFile', (view: EditorView) => openSearchPanel(view)],
+			['findInFile', this.findBar.open],
 			['back', () => { void this.goBack(); return true; }],
 			['forward', () => { void this.goForward(); return true; }],
 		] as const) {
 			const shortcut = this.shortcutConfig[action];
-			if (shortcut) bindings.push({ key: [...shortcut.modifiers, shortcut.key].join('-'), run });
+			if (shortcut) bindings.push({ key: [...shortcut.modifiers, shortcut.key].join('-'), run,
+				scope: action === 'findInFile' ? 'editor search-panel' : 'editor' });
 		}
+		bindings.push({ key: 'Mod-r', run: this.findBar.toggleReplace, scope: 'editor search-panel' });
 		return bindings;
 	}
 
@@ -336,7 +341,9 @@ export class CodePane {
 				Prec.highest(this.theme.of(syntaxTheme(this.themeName))),
 				languageForFile(filePath, file ? content : null),
 				Prec.highest(this.font.of(fontTheme(this.fontSize, this.fontFamily, this.fontLigatures))),
-				search(),
+				// The find bar sits above the text, as in JetBrains IDEs.
+				search({ top: true, createPanel: this.findBar.createPanel, scrollToMatch }),
+				multipleSelections(),
 				this.shortcuts.of(keymap.of(this.editorBindings())),
 				keymap.of([{ key: 'Mod-s', run: () => { void this.save(); return true; } }, ...defaultKeymap, ...historyKeymap, indentWithTab]),
 				this.lspSlot.of(this.lsp?.extensionFor(filePath) ?? []),
@@ -352,11 +359,13 @@ export class CodePane {
 			return;
 		}
 		const query = searchPanelOpen(this.view.state) ? getSearchQuery(this.view.state) : null;
+		const expanded = this.findBar.expanded;
 		const focused = this.container.ownerDocument.activeElement as HTMLElement | null;
 		this.view.setState(state);
 		if (!query) return;
 		this.view.dispatch({ effects: setSearchQuery.of(query) });
 		openSearchPanel(this.view);
+		if (expanded) this.findBar.toggleReplace(this.view);
 		// Reopening the panel focuses its field; give the focus back to the tree or editor.
 		if (focused?.isConnected) focused.focus();
 	}
