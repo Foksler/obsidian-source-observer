@@ -5,6 +5,8 @@ import { bracketMatching } from '@codemirror/language';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { getSearchQuery, openSearchPanel, search, searchKeymap, searchPanelOpen, setSearchQuery } from '@codemirror/search';
 import { FindBar, scrollToMatch } from './findBar.ts';
+import { GitMarkers } from './gitMarkers.ts';
+import type { RepositoryReader, RepositoryContext } from '../git/index.ts';
 import { multipleSelections } from './multipleSelections.ts';
 import type { SyntaxTheme } from '../app/index.ts';
 import type { LspNavigation } from './lspNavigation.ts';
@@ -97,6 +99,7 @@ export type { CodePaneSession, CodePaneSessionLocation } from '../workspace/inde
  * theme and font size are swapped via Compartments.
  */
 export class CodePane {
+	private gitMarkers?: GitMarkers;
 	private container: HTMLElement;
 	private view: EditorView | null = null;
 	private fontSize: number;
@@ -126,10 +129,16 @@ export class CodePane {
 	get dirty() { return this.activeDocument?.snapshot().dirty ?? false; }
 	get conflictPath() { return this.activeDocument?.snapshot().state === 'conflict' ? this.activeDocument.path : null; }
 
-	constructor(container: HTMLElement, fontSize: number, themeName: SyntaxTheme, onShown: (filePath: string) => void, fontFamily = 'JetBrains Mono', fontLigatures = true, options: { documents?: DocumentStore; readOnly?: boolean; navigation?: NavigationSession } = {}) {
+	constructor(container: HTMLElement, fontSize: number, themeName: SyntaxTheme, onShown: (filePath: string) => void, fontFamily = 'JetBrains Mono', fontLigatures = true, options: {
+		documents?: DocumentStore; readOnly?: boolean; navigation?: NavigationSession;
+		repositories?: RepositoryReader; onRepositoryChange?: (context: RepositoryContext | null) => void;
+	} = {}) {
 		this.documents = options.documents ?? new DocumentStore(sourceDocumentIO);
   this.navigationState = options.navigation;
 		this.readOnly = options.readOnly ?? false;
+		if (!this.readOnly && options.repositories) {
+			this.gitMarkers = new GitMarkers(options.repositories, options.onRepositoryChange ?? (() => {}));
+		}
 		this.container = container;
 		this.fontSize = fontSize;
 		this.fontFamily = fontFamily;
@@ -229,6 +238,10 @@ export class CodePane {
 		this.selectLocation(location);
 		this.view.scrollDOM.scrollTop = location.scrollTop;
 		return true;
+	}
+
+	refreshGitMarkers() {
+		return this.view ? this.gitMarkers?.refresh(this.view) : undefined;
 	}
 
 	findInFile(): void {
@@ -335,6 +348,7 @@ export class CodePane {
 				EditorState.lineSeparator.of(lineBreakFor(content)),
 				history(),
 				lineNumbers(),
+				file?.editable && !content.includes('\0') ? this.gitMarkers?.extension(filePath) ?? [] : [],
 				highlightActiveLine(),
 				bracketMatching(),
 				obsidianTheme,

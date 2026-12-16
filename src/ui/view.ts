@@ -1,5 +1,5 @@
 import { FileScope, containsFile, type FileObservation, type NewEntryKind } from '../files/index.ts';
-import { clearWorktreeCaches, getFileDiff } from '../git/index.ts';
+import { clearWorktreeCaches, getFileDiff, type RepositoryContext } from '../git/index.ts';
 import { WorkspaceController, WorkspaceTransitions, normalizeShortcuts, verifySourceTarget, type SourceTarget } from '../app/index.ts';
 import { WorkspaceSession, normalizeFolderWorkspace } from '../workspace/index.ts';
 import { ItemView, WorkspaceLeaf, Notice, Scope, Platform, setIcon } from 'obsidian';
@@ -133,6 +133,7 @@ export class SourceObserverView extends ItemView {
 
 	private fileTree!: FileTree;
 	private codePane!: CodePane;
+	private editorRepository: RepositoryContext | null = null;
 	private markdownPreview!: MarkdownPreview;
 	private previewToggle!: HTMLButtonElement;
 	private languageNavigation: LspNavigation | null = null;
@@ -245,7 +246,15 @@ export class SourceObserverView extends ItemView {
 			},
 			this.plugin.settings.editorFontFamily,
 			this.plugin.settings.editorFontLigatures,
-			{ documents: this.plugin.documents, navigation: this.workspaceSession.navigation },
+			{
+				documents: this.plugin.documents, navigation: this.workspaceSession.navigation,
+				repositories: this.plugin.repositories,
+				onRepositoryChange: context => {
+					if (this.editorRepository === context) return;
+					this.editorRepository = context;
+					this.observeRepositories();
+				},
+			},
 		);
 		this.editorTabs.setSession(this.workspaceSession.tabs);
 		this.editorTabs.setCloseGuard(() => this.codePane.prepareToLeave());
@@ -390,6 +399,7 @@ export class SourceObserverView extends ItemView {
 		const root = this.workspaceSession.activeFolder;
 		const owner = this.observation;
 		if (!root || !owner) return;
+		void this.codePane.refreshGitMarkers();
 		// Refresh before expiry while keystrokes can still use the current topology.
 		const worktrees = await this.plugin.worktrees.roots(root, false, 6_000);
 		if (this.closed || root !== this.workspaceSession.activeFolder || this.observation !== owner) return;
@@ -406,6 +416,7 @@ export class SourceObserverView extends ItemView {
 	private observeRepositories() {
 		const contexts = [...this.fileTree.getRepositoryContexts()];
 		if (this.changes.context) contexts.push(this.changes.context);
+		if (this.editorRepository) contexts.push(this.editorRepository);
 		this.observation?.setRepositories(contexts);
 	}
 

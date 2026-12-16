@@ -46,7 +46,7 @@ test('different repository metadata at the same displayed root has a separate sn
 });
 
 test('porcelain keeps destination names, Unicode, whitespace and newlines literally',()=>{
- assert.deepEqual(parseGitStatus('R  новое имя\n.ts\0old.ts\0?? tail space \0'),[{code:'R ',file:'новое имя\n.ts'},{code:'??',file:'tail space '}]);
+ assert.deepEqual(parseGitStatus('R  новое имя\n.ts\0old.ts\0?? tail space \0'),[{code:'R ',file:'новое имя\n.ts',originalFile:'old.ts'},{code:'??',file:'tail space '}]);
 });
 
 test('discovery distinguishes outside repositories from IO/command failures',async()=>{
