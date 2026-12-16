@@ -162,6 +162,7 @@ function setupView(activePath, paths = [activePath]) {
 		restorePreparedSession(session) {this.restoreSession(session);return true;},
 		async open(filePath) { this.opened.push(filePath); this.state.currentPath = filePath; },
 		async prepareToLeave() { return true; }, disposeView() {}, suspend() {}, rememberPosition() {}, async openAt() {}, getCurrentFile() { return this.state.currentPath; },
+		markerChecks: 0, refreshGitMarkers() { this.markerChecks++; },
 		diskChecks: 0, async reloadIfChanged() { this.diskChecks++; },
 	};
 	const editorTabs = {
@@ -365,6 +366,7 @@ test('backup polling refreshes the tree and the open file when filesystem events
 	poll();
 	assert.equal(refreshes, 1);
 	assert.equal(codePane.diskChecks, 1);
+	assert.equal(codePane.markerChecks, 1);
 });
 
 test('choosing text in another folder switches sessions before opening the exact occurrence', async () => {

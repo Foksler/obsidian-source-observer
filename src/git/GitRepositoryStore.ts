@@ -3,7 +3,7 @@ import { promisify } from 'util';
 import { realpath } from 'fs/promises';
 import * as path from 'path';
 
-export interface ChangedFile { code: string; file: string }
+export interface ChangedFile { code: string; file: string; originalFile?: string }
 export interface RepositoryContext { root: string; gitDir: string; commonDir: string }
 export interface GitCommandResult { ok: boolean; stdout: string; stderr: string }
 export type GitCommand = (cwd: string, args: string[]) => Promise<GitCommandResult>;
@@ -29,8 +29,9 @@ export function parseGitStatus(stdout: string): ChangedFile[] {
 	const entries = stdout.split('\0'), changes: ChangedFile[] = [];
 	for (let index = 0; index < entries.length; index++) {
 		const entry = entries[index] ?? ''; if (!entry) continue;
-		const code = entry.slice(0, 2); changes.push({ code, file: entry.slice(3) });
-		if (code.includes('R') || code.includes('C')) index++;
+		const code = entry.slice(0, 2), file = entry.slice(3);
+		if (code.includes('R') || code.includes('C')) changes.push({ code, file, originalFile: entries[++index] });
+		else changes.push({ code, file });
 	}
 	return changes;
 }
@@ -107,7 +108,8 @@ export class GitRepositoryStore implements RepositoryReader {
 			let snapshot: GitSnapshot;
 			if (result.ok) {
 				const changes = parseGitStatus(result.stdout), previous = owner.lastGood;
-				const unchanged = previous && changes.length === previous.changes.length && changes.every((change, index) => change.code === previous.changes[index]?.code && change.file === previous.changes[index]?.file);
+				const unchanged = previous && changes.length === previous.changes.length && changes.every((change, index) => change.code === previous.changes[index]?.code && change.file === previous.changes[index]?.file &&
+					change.originalFile === previous.changes[index]?.originalFile);
 				snapshot = unchanged ? previous : { state: 'ready', context, changes, revision: (previous?.revision ?? 0) + 1 }; owner.lastGood = snapshot;
 			} else snapshot = { state: 'error', context, error: result.stderr, lastGood: owner.lastGood ?? null };
 			owner.updated = this.now(); owner.snapshot = snapshot;
