@@ -603,6 +603,103 @@
 .so-find-search button { display: flex; align-items: center; justify-content: center; border: 0; box-shadow: none; background: transparent; padding: 4px 7px; color: var(--text-muted); }
 .so-find-query-clear:disabled { opacity: .3; }
 .so-find-search button[aria-pressed="true"], .so-find-areas button[aria-selected="true"] { background: var(--background-modifier-hover); color: var(--text-normal); }
+/* In-editor find and replace. Let the available pane width drive wrapping. */
+.cm-editor .cm-panels.cm-panels-top:has(> .so-find-bar) {
+	background: var(--background-secondary);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+.cm-panel.so-find-bar {
+	--so-find-focus: var(--interactive-accent);
+	--so-button-size: 24px;
+	container-type: inline-size;
+	padding: 4px 6px;
+	font: var(--font-ui-small)/1.2 var(--font-interface);
+	color: var(--text-normal);
+}
+.so-find-bar-row, .so-find-bar-actions {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+}
+.so-find-bar-actions { margin-inline-start: auto; }
+.so-find-bar-replace { margin: 4px 0 0 calc(var(--so-button-size) + 3px); }
+.so-find-bar-replace[hidden] { display: none; }
+.so-find-bar .so-find-search {
+	flex: 1;
+	min-width: 0;
+	gap: 1px;
+	padding: 1px 2px;
+	background: var(--background-primary);
+}
+.so-find-bar .so-find-search-icon { padding: 0 3px; }
+.so-find-bar .so-find-search.is-error {
+	border-color: var(--text-error);
+	box-shadow: 0 0 0 1px var(--text-error);
+}
+.cm-panel.so-find-bar .so-find-search input[type="text"] {
+	appearance: none;
+	width: 0;
+	height: var(--so-button-size);
+	margin: 0;
+	padding: 0 4px;
+	background: transparent;
+	color: var(--text-normal);
+	border: none;
+	outline: none;
+	box-shadow: none;
+	font: inherit;
+}
+.cm-panel.so-find-bar button {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	height: var(--so-button-size);
+	min-width: var(--so-button-size);
+	padding: 0 3px;
+	margin: 0;
+	background: transparent;
+	color: var(--text-muted);
+	border: none;
+	border-radius: 4px;
+	box-shadow: none;
+	font: inherit;
+	white-space: nowrap;
+}
+.so-find-bar button svg { width: 15px; height: 15px; }
+.so-find-bar .so-find-bar-replace button { padding: 0 8px; color: var(--text-normal); }
+.so-find-bar button[aria-pressed] { font-size: var(--font-ui-smaller); font-weight: 600; }
+.so-find-bar button:disabled { opacity: .4; }
+.so-find-bar button:enabled:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.so-find-bar button:focus-visible { outline: 1px solid var(--so-find-focus); outline-offset: -1px; }
+.cm-panel.so-find-bar button[aria-pressed="true"] { background: var(--interactive-accent); color: var(--text-on-accent); }
+.so-find-bar-count {
+	margin: 0 5px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+/* CodeMirror's stock match colours are saturated cyan and magenta. */
+.cm-editor:has(.so-find-bar) .cm-searchMatch { background: hsla(var(--accent-h), var(--accent-s), var(--accent-l), .28); border-radius: 2px; }
+.cm-editor:has(.so-find-bar) .cm-searchMatch.cm-searchMatch-selected { background: rgba(var(--color-orange-rgb), .45); outline: 1px solid var(--color-orange); }
+/* The current match is also selected; the native selection would cover its colour. */
+.cm-editor:has(.so-find-bar) .cm-searchMatch-selected::selection, .cm-editor:has(.so-find-bar) .cm-searchMatch-selected ::selection { background: transparent; }
+@container (max-width: 460px) {
+	.so-find-bar-row { flex-wrap: wrap; }
+	.so-find-bar-actions { flex-basis: 100%; }
+	.so-find-bar-actions button:last-child { margin-inline-start: auto; }
+}
+@container (max-width: 300px) {
+	.so-find-bar-row { --so-button-size: 21px; gap: 1px; }
+	.so-find-bar .so-find-search-icon { display: none; }
+	.so-find-bar-replace { margin-inline-start: 22px; }
+	.so-find-bar-replace .so-find-search { flex-basis: 100%; }
+	.so-find-bar .so-find-search { flex-wrap: wrap; }
+	.cm-panel.so-find-bar .so-find-search input[type="text"] { min-width: 60px; }
+}
+
 .so-find-scope { display: flex; align-items: center; gap: 12px; min-height: 34px; }
 .so-find-areas { display: flex; gap: 3px; flex-shrink: 0; }
 .so-find-areas button { border: none; box-shadow: none; background: transparent; color: var(--text-muted); padding: 5px 8px; }
