@@ -68,18 +68,25 @@ export class WorkspaceController {
 		if (this.ports.restoreEditor(session?.editor ?? null) === false) return false;
 		if (closing) { this.state.folders = closing.paths; this.state.sessions.delete(closing.path); }
 		if (previousSession) this.state.sessions.set(previous, previousSession);
-		this.state.activeFolder = dir; this.state.folderEpoch++;
+		this.state.activeFolder = dir;
+		// A reselect or cancelled switch supersedes the request, but the committed
+		// folder still needs its watchers and fallback poll until another takes over.
+		const epoch = ++this.state.folderEpoch;
+		const ownsFolder = () => !this.ports.closed() && this.state.folderEpoch === epoch;
 		this.ports.beforeChange(); this.ports.presentFolder(dir, session);
 		const tree = this.ports.loadTree(dir);
-		await this.ports.persistFolders(); if (!ticket.current()) return false;
+		await this.ports.persistFolders(); if (!ownsFolder()) return false;
 		if (!dir) { this.ports.poll(false); await tree; return ticket.current(); }
-		const worktrees = await this.ports.worktrees(dir); if (!ticket.current()) return false;
-		this.ports.applyWorktrees(worktrees); await tree; if (!ticket.current()) return false;
+		const worktrees = await this.ports.worktrees(dir); if (!ownsFolder()) return false;
+		this.ports.applyWorktrees(worktrees); await tree; if (!ownsFolder()) return false;
 		const query = this.ports.treeQuery();
 		if (query) await this.ports.filterTree(query);
+		if (!ownsFolder()) return false;
+		await this.ports.refreshGit(); if (!ownsFolder()) return false;
+		this.ports.watch();
+		this.ports.poll(true);
 		if (!ticket.current()) return false;
-		await this.ports.refreshGit(); if (!ticket.current()) return false;
-		this.ports.watch(); await this.ports.showActive(); if (!ticket.current()) return false;
-		this.ports.poll(true); return true;
+		await this.ports.showActive();
+		return ticket.current();
 	}
 }

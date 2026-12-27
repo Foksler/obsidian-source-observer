@@ -1,12 +1,15 @@
 import { FileObservationRuntime, nodeObservationEnvironment } from '../src/files/FileObservation.ts';
+import { GitRepositoryStore } from '../src/git/GitRepositoryStore.ts';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, mkdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { build } from 'esbuild';
 
-const tempDir = await mkdtemp(path.join(process.cwd(), 'tests', '.folder-switching-'));
+const tempDir = await realpath(await mkdtemp(path.join(tmpdir(), 'so-folder-switching-')));
 const bundlePath = path.join(tempDir, 'view.mjs');
 await build({
 	stdin: {
@@ -369,6 +372,42 @@ test('backup polling refreshes the tree and the open file when filesystem events
 	assert.equal(codePane.markerChecks, 1);
 });
 
+test('reselecting the folder during Git discovery keeps polling after EMFILE', async t => {
+	const root = '/tmp/so-poll-b';
+	const { view, harness } = setupView('/tmp/so-poll-a', ['/tmp/so-poll-a', root]);
+	view.startWatching = () => SourceObserverView.prototype.startWatching.call(view);
+	view.stopWatching = () => SourceObserverView.prototype.stopWatching.call(view);
+	t.after(() => view.stopWatching());
+	let poll;
+	const open = view.plugin.observations.open.bind(view.plugin.observations);
+	view.plugin.observations.open = (scope, callbacks) => open(scope, callbacks, {
+		...nodeObservationEnvironment,
+		watch(_target, _recursive, _changed, failed) {
+			// On macOS fs.watch can return a handle before emitting its error.
+			queueMicrotask(() => failed(Object.assign(new Error('Too many open files'), { code: 'EMFILE' })));
+			return { close() {} };
+		},
+		every(callback) { poll = callback; return () => { poll = undefined; }; },
+	});
+	const discovery = deferred();
+	harness.gitResult.set(root, discovery);
+	harness.changedResult.set(root, { promise: Promise.resolve([{ file: 'changed.ts', code: ' M' }]) });
+	const opening = view.activateFolder(root);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.ok(harness.gitStarted.includes(root));
+	await view.activateFolder(root);
+	discovery.resolve(true);
+	await opening;
+	assert.equal(view.plugin.observations.diagnostics().watchers, 0);
+	assert.equal(view.plugin.observations.diagnostics().polls, 1);
+	assert.equal(view.changes.snapshot.length, 1);
+	harness.changedResult.delete(root);
+	poll();
+	await new Promise(resolve => setImmediate(resolve));
+	assert.deepEqual(view.changes.snapshot, []);
+	assert.equal(view.changes.counts.children.length, 0);
+});
+
 test('choosing text in another folder switches sessions before opening the exact occurrence', async () => {
 	const a = '/tmp/source-observer-folder-a', b = '/tmp/source-observer-folder-b';
 	const { view, codePane } = setupView(a, [a, b]);
@@ -623,6 +662,44 @@ test('Changes and its divider are hidden outside Git and resolve the selected ne
  assert.equal(view.changes.section.hidden, true);
  assert.equal(view.changes.splitter.hidden, true);
 });
+
+test('Changes clears committed rows after moving the directory containing the selected file', async t => {
+	const workspace = await mkdtemp(path.join(tempDir, 'workspace-'));
+	const repo = path.join(workspace, 'nested');
+	const folder = path.join(repo, 'old', 'docs');
+	await mkdir(folder, { recursive: true });
+	const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=Test',
+		'-c', 'user.email=test@example.test', '-c', 'commit.gpgSign=false', ...args]);
+	git('init', '--quiet');
+	const file = path.join(folder, 'note.md');
+	await writeFile(file, 'initial');
+	const { view } = setupView(workspace);
+	const store = new GitRepositoryStore();
+	view.plugin.repositories = store;
+	t.after(() => store.dispose());
+	view.changes.selection = { path: file, isDirectory: false };
+	await view.changes.refresh();
+	assert.equal(view.changes.snapshot.length, 1);
+	await rename(path.join(repo, 'old'), path.join(repo, 'new'));
+	git('add', 'new');
+	git('commit', '--quiet', '-m', 'moved');
+	store.invalidateDiscovery();
+	store.invalidate();
+	await view.changes.refresh();
+	assert.equal(view.changes.error, null);
+	assert.equal(view.changes.root, repo);
+	assert.deepEqual(view.changes.snapshot, []);
+	assert.equal(view.changes.counts.children.length, 0);
+	await writeFile(path.join(repo, 'new', 'docs', 'note.md'), 'changed');
+	store.invalidate();
+	view.changes.selection = { path: folder, isDirectory: true };
+	await view.changes.refresh();
+	assert.deepEqual(view.changes.snapshot, [{ file: 'new/docs/note.md', code: ' M' }]);
+	// If the workspace itself vanishes, do not silently select its parent repo.
+	const missingWorkspace = path.join(repo, 'old');
+	assert.equal((await store.resolve(file, false, missingWorkspace)).state, 'error');
+});
+
 test('late nested Git status cannot show Changes for a newer non-Git selection', async () => {
  const parent = '/tmp/workspace', nested = '/tmp/workspace/project';
  const { view, harness } = setupView(parent);

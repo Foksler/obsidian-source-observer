@@ -88,14 +88,14 @@ export class ChangesPanel {
 	}
 
 	async refresh() {
-		const { activeFolder, folderGeneration } = this.session;
+		const { activeFolder, folderEpoch } = this.session;
 		if (!activeFolder) return;
 		this.events.refreshTree();
 		const request = ++this.request;
 		const current = () => !this.events.closed() && request === this.request &&
-			folderGeneration === this.session.folderGeneration && activeFolder === this.session.activeFolder;
+			folderEpoch === this.session.folderEpoch && activeFolder === this.session.activeFolder;
 		const selected = this.selection ?? { path: activeFolder, isDirectory: true };
-		const discovery = await this.plugin.repositories.resolve(selected.path, selected.isDirectory);
+		const discovery = await this.plugin.repositories.resolve(selected.path, selected.isDirectory, activeFolder);
 		if (!current()) return;
 		if (discovery.state === 'error') return this.present(this.context, this.snapshot, discovery.error);
 		if (discovery.state !== 'ready') return this.present(null, [], null);

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { build } from 'esbuild';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-const root=await mkdtemp(path.join(process.cwd(),'tests','.workspace-contract-'));
+const root=await mkdtemp(path.join(tmpdir(),'so-workspace-contract-'));
 const bundle=path.join(root,'workspace.mjs');
 await build({stdin:{contents:"export * from './src/workspace/WorkspaceSession.ts'; export * from './src/workspace/NavigationSession.ts'; export * from './src/app/WorkspaceTransitions.ts'; export * from './src/app/WorkspaceController.ts';",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',outfile:bundle});
 const {WorkspaceSession,NavigationSession,WorkspaceTransitions,WorkspaceController}=await import(pathToFileURL(bundle).href);
@@ -73,6 +74,19 @@ test('workspace controller ignores deferred B discovery after an A→B→A reque
  const b=f.controller.activate('/b');await new Promise(resolve=>setImmediate(resolve));assert.equal(f.workspace.activeFolder,'/b');
  assert.equal(await f.controller.activate('/a'),true);answer.resolve(['/stale']);assert.equal(await b,false);
  assert.equal(f.workspace.activeFolder,'/a');assert.equal(f.calls.filter(call=>call==='watch').length,1);
+});
+
+test('reselecting a folder during editor restoration leaves exactly one fallback poll', async () => {
+ const { controller, ports, calls } = controllerFixture();
+ const restoring = deferred(), started = deferred();
+ ports.showActive = () => { started.resolve(); return restoring.promise; };
+ const opening = controller.activate('/a');
+ await started.promise;
+ assert.ok(calls.includes('poll:true'));
+ await controller.activate('/a');
+ restoring.resolve();
+ assert.equal(await opening, false, 'the original intent was superseded');
+ assert.equal(calls.filter(call => call === 'poll:true').length, 1);
 });
 
 test('closing an inactive folder during a pending active close does not resurrect it',async()=>{
