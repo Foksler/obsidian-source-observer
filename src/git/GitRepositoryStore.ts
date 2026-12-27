@@ -2,6 +2,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { realpath } from 'fs/promises';
 import * as path from 'path';
+import { containsFile } from '../files/index.ts';
 
 export interface ChangedFile { code: string; file: string; originalFile?: string }
 export interface RepositoryContext { root: string; gitDir: string; commonDir: string }
@@ -54,18 +55,29 @@ export class GitRepositoryStore implements RepositoryReader {
 		try { return await this.command(cwd, args); } catch (error) { return { ok: false, stdout: '', stderr: String(error) }; }
 		finally { this.commands--; }
 	}
-	async resolve(target: string, isDirectory: boolean): Promise<RepositoryDiscovery> {
+	async resolve(target: string, isDirectory: boolean, workspaceRoot?: string): Promise<RepositoryDiscovery> {
 		if (this.stopped) return { state: 'error', error: 'Git runtime is stopped' };
 		const generation = this.discoveryGeneration;
-		const directory = isDirectory ? target : path.dirname(target);
-		const cwd = await realpath(directory).catch(() => path.resolve(directory));
+		const directory = path.resolve(isDirectory ? target : path.dirname(target));
+		let cwd: string;
+		try { cwd = await realpath(directory); }
+		catch (error) {
+			// A tab can outlive its directory after an external move or checkout.
+			// Resolve from the nearest surviving parent, preserving nested repositories.
+			const parent = path.dirname(directory);
+			if (workspaceRoot && parent !== directory && containsFile(workspaceRoot, parent)
+				&& (error as NodeJS.ErrnoException).code === 'ENOENT') {
+				return this.resolve(parent, true, workspaceRoot);
+			}
+			cwd = directory;
+		}
 		if (this.stopped) return { state: 'error', error: 'Git runtime is stopped' };
-		if (generation !== this.discoveryGeneration) return this.resolve(target, isDirectory);
+		if (generation !== this.discoveryGeneration) return this.resolve(target, isDirectory, workspaceRoot);
 		const cached = this.discoveries.get(cwd);
 		if (cached && this.now() - cached.updated < 5000) return cached.result;
 		const result = this.discover(cwd, generation).then(value => {
 			if (this.stopped) return { state: 'error' as const, error: 'Git runtime is stopped' };
-			if (generation !== this.discoveryGeneration) return this.resolve(target, isDirectory);
+			if (generation !== this.discoveryGeneration) return this.resolve(target, isDirectory, workspaceRoot);
 			if (value.state === 'error' && this.discoveries.get(cwd)?.result === result) this.discoveries.delete(cwd);
 			return value;
 		}); this.discoveries.set(cwd, { updated: this.now(), result });
