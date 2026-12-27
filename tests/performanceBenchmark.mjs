@@ -23,7 +23,13 @@ const load = async (directory) => {
 const baseline = await load(baselinePath);
 const candidate = await load(path.resolve(import.meta.dirname, '..'));
 const queries = ['StatsController', 'DshbrdCtrlr', 'controller', 'app service', 'php', 'unlikely-missing-xyz'];
-const signature = (result) => createHash('sha256').update(JSON.stringify(result)).digest('hex');
+// Different revisions can construct identical records in a different key order.
+// Keep array order significant so a change in result ranking still fails verification.
+const sortedRecord = (_, value) => {
+	if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+	return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+};
+const signature = (result) => createHash('sha256').update(JSON.stringify(result, sortedRecord)).digest('hex');
 const percentile = (values, fraction) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * fraction) - 1];
 const measurements = {};
 const measure = async (name, run, project = (value) => value, repetitions = 1) => {
