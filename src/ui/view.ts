@@ -1,6 +1,6 @@
 import { FileScope, containsFile, type FileObservation, type NewEntryKind } from '../files/index.ts';
 import { clearWorktreeCaches, getFileDiff, type RepositoryContext } from '../git/index.ts';
-import { WorkspaceController, WorkspaceTransitions, normalizeShortcuts, verifySourceTarget, type SourceTarget } from '../app/index.ts';
+import { SHORTCUT_ACTIONS, WorkspaceController, WorkspaceTransitions, normalizeShortcuts, verifySourceTarget, type SourceTarget } from '../app/index.ts';
 import { WorkspaceSession, normalizeFolderWorkspace } from '../workspace/index.ts';
 import { ItemView, WorkspaceLeaf, Notice, Scope, Platform, setIcon } from 'obsidian';
 import * as fs from 'fs';
@@ -40,7 +40,6 @@ interface ViewCommand {
 	id: string;
 	name: string;
 	icon?: string;
-	toolbarLabel?: string;
 	palette?: boolean;
 	actionOrder?: number;
 	run: (view: SourceObserverView) => void;
@@ -49,18 +48,17 @@ interface ViewCommand {
 export class SourceObserverView extends ItemView {
 	/** Toolbar order follows this list. Palette IDs are persisted by Obsidian. */
 	static readonly commands: readonly ViewCommand[] = [
-		{ id: 'open-folders', name: 'Open folders', icon: 'folder-plus', toolbarLabel: 'Open folders…', palette: true, run: v => void v.openFolderDialog() },
-		{ id: 'back', name: 'Go back', icon: 'arrow-left', actionOrder: 7, run: v => void v.codePane.goBack() },
-		{ id: 'forward', name: 'Go forward', icon: 'arrow-right', actionOrder: 8, run: v => void v.codePane.goForward() },
-		{ id: 'search-in-files', name: 'Search in files', icon: 'search', palette: true, actionOrder: 3, run: v => v.openFindInFiles() },
-		{ id: 'search-everywhere', name: 'Search everywhere', icon: 'search-code', palette: true, run: v => v.openSearchEverywhere() },
-		{ id: 'quick-open', name: 'Quick open file', icon: 'file-search', palette: true, actionOrder: 1, run: v => v.openFiles() },
-		{ id: 'locate-current-file', name: 'Locate current file in tree', icon: 'locate-fixed', actionOrder: 2, run: v => void v.locateCurrentFile() },
-		{ id: 'document-symbols', name: 'Go to symbol in file', icon: 'list-tree', palette: true, actionOrder: 4, run: v => v.showSymbols(true) },
-		{ id: 'workspace-symbols', name: 'Go to symbol in workspace', toolbarLabel: 'Go to symbol',
-			icon: 'shapes', palette: true, actionOrder: 5, run: v => v.showSymbols(false) },
-		{ id: 'definition', name: 'Go to definition (F12)', icon: 'corner-down-right', run: v => v.navigateEditor('jumpToDefinition') },
-		{ id: 'references', name: 'Find references (Shift+F12)', icon: 'list', run: v => v.navigateEditor('findReferences') },
+		{ id: 'open-folders', name: SHORTCUT_ACTIONS.openProject, icon: 'folder-plus', palette: true, run: v => void v.openFolderDialog() },
+		{ id: 'locate-current-file', name: SHORTCUT_ACTIONS.locateCurrentFile, icon: 'locate-fixed', actionOrder: 2, run: v => void v.locateCurrentFile() },
+		{ id: 'back', name: SHORTCUT_ACTIONS.back, icon: 'arrow-left', actionOrder: 7, run: v => void v.codePane.goBack() },
+		{ id: 'forward', name: SHORTCUT_ACTIONS.forward, icon: 'arrow-right', actionOrder: 8, run: v => void v.codePane.goForward() },
+		{ id: 'search-in-files', name: 'Search in files', palette: true, actionOrder: 3, run: v => v.openFindInFiles() },
+		{ id: 'search-everywhere', name: 'Search everywhere', palette: true, run: v => v.openSearchEverywhere() },
+		{ id: 'quick-open', name: 'Quick open file', palette: true, actionOrder: 1, run: v => v.openFiles() },
+		{ id: 'document-symbols', name: 'Go to symbol in file', palette: true, actionOrder: 4, run: v => v.showSymbols(true) },
+		{ id: 'workspace-symbols', name: 'Go to symbol in workspace', palette: true, actionOrder: 5, run: v => v.showSymbols(false) },
+		{ id: 'definition', name: 'Go to definition (F12)', actionOrder: 9, run: v => v.navigateEditor('jumpToDefinition') },
+		{ id: 'references', name: 'Find references (Shift+F12)', actionOrder: 10, run: v => v.navigateEditor('findReferences') },
 		{ id: 'restart-php-navigation', name: 'Restart language navigation', palette: true, actionOrder: 6, run: v => v.restartNavigation() },
 	];
 
@@ -168,10 +166,12 @@ export class SourceObserverView extends ItemView {
 	private syncShortcuts() {
 		this.clearShortcuts?.();
 		this.clearShortcuts = bindShortcuts(this.scope!, normalizeShortcuts(this.plugin.settings.shortcuts), {
+			openProject: () => { void this.openFolderDialog(); }, locateCurrentFile: () => { void this.locateCurrentFile(); },
+			back: () => { void this.codePane.goBack(); }, forward: () => { void this.codePane.goForward(); },
 			findInFiles: () => this.openFindInFiles(), everywhere: () => this.openSearchEverywhere(),
 			quickOpen: () => this.openFiles(), quickOpenAlternate: () => this.openFiles(),
 			documentSymbols: () => this.showSymbols(true), workspaceSymbols: () => this.showSymbols(false),
-			findInFile: () => this.codePane.findInFile(), back: () => { void this.codePane.goBack(); }, forward: () => { void this.codePane.goForward(); },
+			findInFile: () => this.codePane.findInFile(),
 		}, Platform.isMacOS);
 	}
 
@@ -211,8 +211,8 @@ export class SourceObserverView extends ItemView {
 		// ── Right pane ────────────────────────────────────────────────
 		const main = root.createDiv({ cls: 'so-main' });
 		const toolbar = main.createDiv({ cls: 'so-toolbar' });
-		for (const { icon, name, toolbarLabel, run } of SourceObserverView.commands) {
-			if (icon) this.addToolbarButton(toolbar, icon, toolbarLabel ?? name, () => run(this));
+		for (const { icon, name, run } of SourceObserverView.commands) {
+			if (icon) this.addToolbarButton(toolbar, icon, name, () => run(this));
 		}
 		this.markdownPreview = this.addChild(new MarkdownPreview(this.app));
 		this.editorTabs = new EditorTabs(main.createDiv(), (tab) => { void this.openTab(tab); }, () => {

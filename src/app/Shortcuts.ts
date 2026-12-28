@@ -2,18 +2,21 @@ export interface Shortcut { modifiers: ('Mod'|'Ctrl'|'Meta'|'Shift'|'Alt')[]; ke
 export interface ShortcutEvent { metaKey:boolean;ctrlKey:boolean;altKey:boolean;shiftKey:boolean;code:string;key:string }
 
 export const SHORTCUT_ACTIONS = {
+	openProject: 'Open new project', locateCurrentFile: 'Locate current file in tree',
+	back: 'Go back', forward: 'Go forward',
 	findInFiles: 'Find in files', everywhere: 'Search everywhere', quickOpen: 'Quick open file',
 	quickOpenAlternate: 'Quick open file (alternate)', documentSymbols: 'Go to symbol in file',
 	workspaceSymbols: 'Go to symbol in workspace', findInFile: 'Find in current file',
-	back: 'Go back', forward: 'Go forward',
 };
 export type ShortcutAction = keyof typeof SHORTCUT_ACTIONS;
 export type SearchShortcuts = Record<ShortcutAction, Shortcut | null>;
 export const DEFAULT_SHORTCUTS: SearchShortcuts = {
+	openProject: null, locateCurrentFile: null,
+	back: { modifiers: ['Mod'], key: '[' }, forward: { modifiers: ['Mod'], key: ']' },
 	findInFiles: { modifiers: ['Mod', 'Shift'], key: 'f' }, everywhere: null,
 	quickOpen: { modifiers: ['Mod'], key: 'p' }, quickOpenAlternate: { modifiers: ['Mod', 'Shift'], key: 'o' },
 	documentSymbols: { modifiers: ['Mod', 'Alt'], key: 'o' }, workspaceSymbols: { modifiers: ['Mod'], key: 't' },
-	findInFile: { modifiers: ['Mod'], key: 'f' }, back: { modifiers: ['Mod'], key: '[' }, forward: { modifiers: ['Mod'], key: ']' },
+	findInFile: { modifiers: ['Mod'], key: 'f' },
 };
 
 function validShortcut(value: unknown): Shortcut | null {

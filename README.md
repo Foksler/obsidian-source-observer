@@ -30,7 +30,7 @@ The original author's MIT licence and Git history are preserved.
 ## Usage
 
 1. Click the `</>` icon in the ribbon or run **Open Source Observer** from the command palette
-2. Select the **folder+** icon in the toolbar to open one or more directories on your machine
+2. Select **Open new project** (folder with a plus sign) in the toolbar to open one or more directories on your machine
 3. Browse files in the **Files** panel — click to open with syntax highlighting
 4. Switch to the **Changes** panel to see modified, added, and deleted files relative to git HEAD; click any file to view its diff
 5. Use **Ctrl+P** or **Ctrl+Shift+O** for quick open (**Cmd** on macOS); use **Ctrl+Shift+F** for content search
@@ -172,8 +172,8 @@ folder in the tree or opening a source file selects its owning repository, inclu
 nested repositories and Git worktrees. A non-Git selection hides the section.
 
 **Search everywhere** handles quick open and workspace search in a single modal. Press
-**Shift twice** while Source Observer has focus, select the **Search everywhere**
-toolbar button, or run the **Search everywhere** command. **All** searches files,
+**Shift twice** while Source Observer has focus or run the **Search everywhere**
+command. **All** searches files,
 PHP and Go symbols, the plugin's navigation actions and every text occurrence. Named
 results and text matches share a compact list above a read-only source preview.
 **Search filters** (or **F6**) reveals the folder scope and search options. **Search in**
@@ -221,11 +221,14 @@ the divider also supports **↑↓** when focused.
 counter covers the entire search. Query and filter state are retained per
 folder while the view is open.
 
-Under **Settings → Source observer → Keyboard shortcuts**, select a shortcut
-field and press the desired combination. **Clear shortcut** removes it and
-**Restore default shortcut** restores its default; conflicting assignments are
-rejected. Changes apply immediately while Source Observer has focus, including
-search in the current file and history navigation in the code viewer.
+The first four entries in **Settings → Source observer → Keyboard shortcuts**
+match the toolbar from left to right. **Open new project** and **Locate current
+file in tree** start unassigned. **Go back** and **Go forward** default to
+**Cmd/Ctrl+[** and **Cmd/Ctrl+]**.
+
+Select a shortcut field and press the desired combination. **Clear shortcut**
+removes it and **Restore default shortcut** restores its default. Conflicting
+assignments are rejected. Changes apply immediately while Source Observer has focus.
 **Double shift search** can be disabled independently. Plugin commands can
 also receive global shortcuts in Obsidian's **Hotkeys** settings.
 
@@ -249,18 +252,19 @@ and moves entries to the system Trash.
   definition. On a declaration, the same shortcut shows usages next to the symbol.
   Multiple definitions also open there. Type to filter by path, use ↑/↓ and Enter or
   click to jump, and press Escape to dismiss. Shift+F12 opens the full references panel.
+  Both actions are also available under **Search everywhere → Actions**.
   Select a result to navigate to its file. Hover displays documentation from the enabled language server.
   Use Cmd+[ / Cmd+] or the toolbar arrows to return and move forward.
 - **Symbols:** Cmd+Alt+O lists the current PHP or Go file's symbols. Cmd+T searches
   workspace symbols across enabled languages, including nested Composer and Go projects.
-  These actions are also available in the command palette and toolbar.
+  These actions are also available in the command palette.
 - **Quick open:** Cmd+P or Cmd+Shift+O opens **Files** in Search Everywhere,
   regardless of the current file or language navigation settings.
   On Windows/Linux use Ctrl instead of Cmd. Type a filename, abbreviation or
   path/name terms, use the arrow keys to select a result and Enter to open it;
   Escape closes the window. Matching ignores case and tolerates gaps:
   `DashboardController` also finds `DashboardStatsController.php`, and exact
-  filename matches rank first. The toolbar and **Quick open file** command open
+  filename matches rank first. The **Quick open file** command opens
   the same window. These shortcuts apply while Source Observer has focus.
 - **Search:** Cmd+Shift+F opens **Find in files**. The file-tree filter uses the
   same fuzzy filename matching as quick open. Match case, whole word, regular

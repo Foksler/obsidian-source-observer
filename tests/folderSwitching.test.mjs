@@ -30,7 +30,15 @@ await build({
 				export class ItemView { app = {}; }
 				export class WorkspaceLeaf {}
 				export class Notice { constructor() {} }
-				export class Scope { constructor() {} register() {} unregister() {} }
+				export class Scope {
+					handlers = new Map();
+					register(modifiers, key, run) {
+						const binding = [...modifiers, key].join('+');
+						this.handlers.set(binding, run);
+						return binding;
+					}
+					unregister(binding) { this.handlers.delete(binding); }
+				}
 				export const Platform = { isMacOS: false };
 				export class Component { load() {} unload() {} }
 				export class Modal {}
@@ -843,13 +851,15 @@ test('view commands preserve palette IDs, toolbar order and searchable actions',
 		'document-symbols', 'open-folders', 'quick-open', 'restart-php-navigation',
 		'search-everywhere', 'search-in-files', 'workspace-symbols',
 	]);
-	assert.deepEqual(commands.filter(c => c.icon).map(c => c.icon), [
-		'folder-plus', 'arrow-left', 'arrow-right', 'search', 'search-code', 'file-search',
-		'locate-fixed', 'list-tree', 'shapes', 'corner-down-right', 'list',
+	assert.deepEqual(commands.filter(c => c.icon).map(c => [c.id, c.icon, c.name]), [
+		['open-folders', 'folder-plus', 'Open new project'],
+		['locate-current-file', 'locate-fixed', 'Locate current file in tree'],
+		['back', 'arrow-left', 'Go back'],
+		['forward', 'arrow-right', 'Go forward'],
 	]);
 	assert.deepEqual(commands.filter(c => c.actionOrder).sort((a, b) => a.actionOrder - b.actionOrder).map(c => c.id), [
 		'quick-open', 'locate-current-file', 'search-in-files', 'document-symbols',
-		'workspace-symbols', 'restart-php-navigation', 'back', 'forward',
+		'workspace-symbols', 'restart-php-navigation', 'back', 'forward', 'definition', 'references',
 	]);
 	const { view } = setupView('/one');
 	const calls = [];
@@ -857,4 +867,34 @@ test('view commands preserve palette IDs, toolbar order and searchable actions',
 	view.codePane.goBack = () => calls.push('back');
 	for (const id of ['quick-open', 'workspace-symbols', 'back']) commands.find(c => c.id === id).run(view);
 	assert.deepEqual(calls, ['files', 'symbols', 'back']);
+});
+
+test('configured shortcuts run the same four toolbar actions and can be cleared live', () => {
+	const { view, codePane } = setupView('/one');
+	const calls = [];
+	view.openFolderDialog = () => calls.push('open');
+	view.locateCurrentFile = () => calls.push('locate');
+	codePane.goBack = () => calls.push('back');
+	codePane.goForward = () => calls.push('forward');
+	for (const command of SourceObserverView.commands.filter(c => c.icon)) command.run(view);
+	assert.deepEqual(calls, ['open', 'locate', 'back', 'forward']);
+
+	view.plugin.settings.shortcuts = {
+		openProject: { modifiers: ['Mod', 'Alt'], key: 'p' },
+		locateCurrentFile: { modifiers: ['Mod'], key: 'l' },
+		back: { modifiers: ['Alt'], key: 'ArrowLeft' },
+		forward: { modifiers: ['Alt'], key: 'ArrowRight' },
+	};
+	view.syncShortcuts();
+	const { handlers } = view.scope;
+	assert.equal(handlers.has('Mod+['), false);
+	assert.equal(handlers.has('Mod+]'), false);
+	calls.length = 0;
+	for (const key of ['Mod+Alt+p', 'Mod+l', 'Alt+ArrowLeft', 'Alt+ArrowRight']) assert.equal(handlers.get(key)(), false);
+	assert.deepEqual(calls, ['open', 'locate', 'back', 'forward']);
+
+	view.plugin.settings.shortcuts.locateCurrentFile = null;
+	view.syncShortcuts();
+	assert.equal(handlers.has('Mod+l'), false);
+	assert.equal(handlers.has('Mod+Alt+p'), true);
 });

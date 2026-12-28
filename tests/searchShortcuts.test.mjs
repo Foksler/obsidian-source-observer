@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {bindShortcuts} from '../src/ui/searchShortcuts.ts';
-import {normalizeShortcuts,shortcutFromEvent,sameShortcut} from '../src/app/Shortcuts.ts';
+import {SHORTCUT_ACTIONS,normalizeShortcuts,shortcutFromEvent,sameShortcut} from '../src/app/Shortcuts.ts';
+
+test('toolbar shortcuts appear first and existing history bindings survive an upgrade', () => {
+	assert.deepEqual(Object.keys(SHORTCUT_ACTIONS).slice(0, 4), ['openProject', 'locateCurrentFile', 'back', 'forward']);
+	const defaults = normalizeShortcuts(undefined);
+	assert.deepEqual(defaults.back, { modifiers: ['Mod'], key: '[' });
+	assert.deepEqual(defaults.forward, { modifiers: ['Mod'], key: ']' });
+	const back = { modifiers: ['Alt'], key: 'ArrowLeft' };
+	const saved = normalizeShortcuts({ back, forward: null });
+	assert.equal(saved.openProject, null);
+	assert.equal(saved.locateCurrentFile, null);
+	assert.deepEqual(saved.back, back);
+	assert.equal(saved.forward, null);
+});
 
 test('shortcut migration clones defaults, preserves cleared keys and rejects modifier-only or plain typing bindings', () => {
 	const first = normalizeShortcuts({ quickOpen: null, findInFiles: { key: 'Shift', modifiers: [] }, findInFile: { key: 's', modifiers: [] } });
