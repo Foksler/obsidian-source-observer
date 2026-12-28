@@ -6,6 +6,33 @@
 - Entry point: `src/main.ts` compiled to `main.js` and loaded by Obsidian.
 - Required release artifacts: `main.js`, `manifest.json`, and optional `styles.css`.
 
+## Autonomous local development
+
+The user authorizes the following workflow without further confirmation for each
+requested change, unless they specify otherwise. Skip it for questions,
+read-only reviews and explanation-only requests. Prioritize a quick testing loop.
+
+1. Start with `git status -sb`. Preserve unrelated edits and commits. For plugin
+   changes, run targeted tests, `npm test`, `npm run lint` and `npm run build`.
+   Investigate failures and fix regressions before shipping.
+2. Review and commit only the requested changes. Push the current branch to the
+   same branch on `origin` (normally `master`) and verify the remote commit.
+   Use a normal push without a version bump, tag or GitHub release.
+   Skip steps 3–5 unless the plugin changed.
+3. Back up the installed build from `~/projects/vault/.obsidian/plugins/source-observer/`
+   to a separate local directory. For an open panel,
+   capture the clean session with `tests/helpers/installedSession.cjs` following
+   the local guide in `vault/docs/install-and-release.md`. If a conflict or
+   unsaved edit prevents a safe reload, preserve the session and report the blocker.
+4. Install the build from the pushed commit. Replace only `main.js`,
+   `manifest.json` and `styles.css` as needed and verify all three against the
+   build. Preserve settings and recovery data. Reload only Source Observer in
+   the running vault (`plugin:reload id=source-observer` in the Obsidian CLI).
+5. Restore the captured session and verify tabs, cursor, navigation history and
+   the requested behavior. Return the CLI to its original state even on failure.
+
+Report the commit, push, checks and whether the new build is active in Obsidian.
+
 ## Environment & tooling
 
 - Node.js: 24 or newer. CI checks Node.js 24 and 26; release builds use Node.js 24.
@@ -77,7 +104,7 @@ npm run build
 - Keep `minAppVersion` accurate when using newer APIs.
 - Canonical requirements are coded here: https://github.com/obsidianmd/obsidian-releases/blob/master/.github/workflows/validate-plugin-entry.yml
 
-## Testing
+## Manual testing in another vault
 
 - Manual install for testing: copy `main.js`, `manifest.json`, `styles.css` (if any) to:
     ```
