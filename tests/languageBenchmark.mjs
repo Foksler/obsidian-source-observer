@@ -19,7 +19,7 @@ let peakAlive=0;
 child.spawn=function(...args){const proc=originalSpawn(...args);const entry={proc,closed:false,done:new Promise(resolve=>proc.once('close',()=>{entry.closed=true;resolve();}))};children.push(entry);peakAlive=Math.max(peakAlive,children.filter(entry=>!entry.closed).length);return proc;};syncBuiltinESMExports();
 globalThis.window={setTimeout,clearTimeout};
 const {LspNavigation,phpAdapter,goAdapter}=await import(pathToFileURL(bundle).href);
-const go=process.env.SOURCE_OBSERVER_GO,gopls=process.env.SOURCE_OBSERVER_GOPLS;assert.ok(go&&gopls,'Both real Go tools are required');
+const go=process.env.CODE_DOCK_GO,gopls=process.env.CODE_DOCK_GOPLS;assert.ok(go&&gopls,'Both real Go tools are required');
 const result={schema:1,rounds:20,warmups:2,profile:'Real process-cold document symbols; 20 warm workspace-symbol requests per server; OS and compiler caches uncontrolled. No renderer or installed-plugin claims.',
  environment:{node:process.version,goVersion:execFileSync(go,['version'],{encoding:'utf8'}).trim(),goplsVersion:execFileSync(gopls,['version'],{encoding:'utf8'}).trim(),intelephenseVersion:JSON.parse(await readFile('node_modules/intelephense/package.json','utf8')).version,harnessSha256:hash(await readFile(import.meta.filename)),bundleSha256:hash(await readFile(bundle))},languages:{}};
 const summarize=samples=>{const sorted=[...samples].sort((a,b)=>a-b);return {p50Ms:sorted[Math.ceil(samples.length*.5)-1],p95Ms:sorted[Math.ceil(samples.length*.95)-1],samplesMs:samples};};

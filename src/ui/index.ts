@@ -2,4 +2,4 @@
 export {createCodeMirrorEndpoint} from './CodeMirrorEndpoint.ts';
 export {showFileContextMenu} from './fileContextMenu.ts';
 export type {FileMenuOptions} from './fileContextMenu.ts';
-export {SourceObserverView, VIEW_TYPE} from './view.ts';
+export {CodeDockView, VIEW_TYPE} from './view.ts';

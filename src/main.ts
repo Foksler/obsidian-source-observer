@@ -1,6 +1,6 @@
 import { Events, FileSystemAdapter, Notice, Platform, Plugin } from 'obsidian';
 import * as path from 'path';
-import { DEFAULT_SETTINGS, normalizeShortcuts, resolveSourceLink, type SourceObserverSettings } from './app/index.ts';
+import { DEFAULT_SETTINGS, normalizeShortcuts, resolveSourceLink, SOURCE_LINK_ACTIONS, type CodeDockSettings } from './app/index.ts';
 import { DesktopActions, LanguageConnection, type ElectronFileActions } from './desktop/index.ts';
 import { DocumentStore } from './documents/index.ts';
 import {
@@ -11,13 +11,13 @@ import { GitRepositoryStore, WorktreeDiscovery } from './git/index.ts';
 import { LanguageRuntime } from './language/index.ts';
 import {
 	DocumentRecoveryJournal, EXPLORER_VIEW_TYPE, ExplorerDock, LanguageNotices,
-	SourceExplorerView, SourceObserverSettingTab, VaultNavigation,
+	SourceExplorerView, CodeDockSettingTab, VaultNavigation,
 } from './obsidian/index.ts';
 import { SearchRuntime } from './search/index.ts';
-import { createCodeMirrorEndpoint, showFileContextMenu, SourceObserverView, VIEW_TYPE, type FileMenuOptions } from './ui/index.ts';
+import { createCodeMirrorEndpoint, showFileContextMenu, CodeDockView, VIEW_TYPE, type FileMenuOptions } from './ui/index.ts';
 
-export default class SourceObserverPlugin extends Plugin {
-	settings!: SourceObserverSettings;
+export default class CodeDockPlugin extends Plugin {
+	settings!: CodeDockSettings;
 	desktop = new DesktopActions(() => window.require('electron') as ElectronFileActions, Platform.isMacOS);
 	settingsEvents = new Events();
 	explorerDock!: ExplorerDock;
@@ -58,19 +58,23 @@ export default class SourceObserverPlugin extends Plugin {
 		this.explorerDock = new ExplorerDock(this.app, () => this.settings.replaceFileExplorer);
 		this.registerView(EXPLORER_VIEW_TYPE, (leaf) => new SourceExplorerView(leaf, () => { void this.activateView(); }));
 
-		this.registerView(VIEW_TYPE, (leaf) => new SourceObserverView(leaf, this));
+		this.registerView(VIEW_TYPE, (leaf) => new CodeDockView(leaf, this));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { void this.explorerDock.setActiveLeaf(leaf); }));
 
-		this.registerObsidianProtocolHandler('source-observer', params => this.openSourceLink(params));
+		for (const action of SOURCE_LINK_ACTIONS) {
+			// Obsidian throws when another enabled plugin, such as the original Source Observer, owns the action.
+			try { this.registerObsidianProtocolHandler(action, params => this.openSourceLink(params)); }
+			catch (error) { console.warn(`Code Dock could not register obsidian://${action}`, error); }
+		}
 
-		this.addRibbonIcon('code-2', 'Source observer', () => { void this.activateView(); });
+		this.addRibbonIcon('code-2', 'Code dock', () => { void this.activateView(); });
 
 		this.addCommand({ id: 'open', name: 'Open', callback: () => { void this.activateView(); } });
-		for (const { id, name, palette, run } of SourceObserverView.commands) {
+		for (const { id, name, palette, run } of CodeDockView.commands) {
 			if (palette) this.addCommand({ id, name, callback: () => { void this.withView(run); } });
 		}
 
-		this.addSettingTab(new SourceObserverSettingTab(this.app, this));
+		this.addSettingTab(new CodeDockSettingTab(this.app, this));
 		this.app.workspace.onLayoutReady(() => { void this.explorerDock.update(); });
 	}
 
@@ -84,7 +88,7 @@ export default class SourceObserverPlugin extends Plugin {
 		this.documents.stop();
 		this.observations.dispose();
 		this.search.dispose();
-		void this.languages.dispose().catch(error => console.error('Source Observer language shutdown failed', error));
+		void this.languages.dispose().catch(error => console.error('Code Dock language shutdown failed', error));
 		this.languageNotices.dispose();
 		this.repositories.dispose();
 		this.worktrees.dispose();
@@ -110,21 +114,21 @@ export default class SourceObserverPlugin extends Plugin {
 				return;
 			}
 			const view = await this.activateView();
-			if (view instanceof SourceObserverView && await view.openSourceLink(target)) return;
+			if (view instanceof CodeDockView && await view.openSourceLink(target)) return;
 		} catch { /* Report navigation failures without exposing local paths. */ }
 		new Notice('Could not open this source location.');
 	}
 
-	private async withView(action: (view: SourceObserverView) => void) {
+	private async withView(action: (view: CodeDockView) => void) {
 		const view = await this.activateView();
-		if (view instanceof SourceObserverView) action(view);
+		if (view instanceof CodeDockView) action(view);
 	}
 
 	async loadSettings() {
 		this.settings = Object.assign(
 			{},
 			DEFAULT_SETTINGS,
-			(await this.loadData()) as Partial<SourceObserverSettings>,
+			(await this.loadData()) as Partial<CodeDockSettings>,
 		);
 		// Older data.json files carry a search mode key the plugin no longer reads.
 		delete (this.settings as { searchMode?: unknown }).searchMode;

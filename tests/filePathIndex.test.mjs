@@ -11,7 +11,7 @@ import { listFilesDetailed } from './helpers/legacySearchEngine.ts';
 const execFileAsync = promisify(execFile);
 
 async function fixture(t) {
-	const root = await mkdtemp(path.join(os.tmpdir(), 'source-observer-index-'));
+	const root = await mkdtemp(path.join(os.tmpdir(), 'code-dock-index-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	return root;
 }

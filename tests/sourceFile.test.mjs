@@ -6,7 +6,7 @@ import test from 'node:test';
 import { lineBreakFor, readSourceText, saveIfUnchanged } from '../src/files/sourceFile.ts';
 
 test('only UTF-8 text that round-trips byte for byte is editable', async (t) => {
-	const root = await mkdtemp(path.join(os.tmpdir(), 'source-observer-source-'));
+	const root = await mkdtemp(path.join(os.tmpdir(), 'code-dock-source-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	await writeFile(path.join(root, 'text.php'), '﻿<?php echo "данные";\r\n');
 	await writeFile(path.join(root, 'binary.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00]));
@@ -24,7 +24,7 @@ test('CRLF is kept only for files that use it on every line', () => {
 });
 
 test('saving never overwrites a file that changed or disappeared since it was loaded', async (t) => {
-	const root = await mkdtemp(path.join(os.tmpdir(), 'source-observer-save-'));
+	const root = await mkdtemp(path.join(os.tmpdir(), 'code-dock-save-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const file = path.join(root, 'app.ts');
 	await writeFile(file, 'loaded\n');

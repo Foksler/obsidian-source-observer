@@ -19,15 +19,15 @@ read-only reviews and explanation-only requests. Prioritize a quick testing loop
    same branch on `origin` (normally `master`) and verify the remote commit.
    Use a normal push without a version bump, tag or GitHub release.
    Skip steps 3–5 unless the plugin changed.
-3. Back up the installed build from `~/projects/vault/.obsidian/plugins/source-observer/`
+3. Back up the installed build from `~/projects/vault/.obsidian/plugins/code-dock/`
    to a separate local directory. For an open panel,
    capture the clean session with `tests/helpers/installedSession.cjs` following
    the local guide in `vault/docs/install-and-release.md`. If a conflict or
    unsaved edit prevents a safe reload, preserve the session and report the blocker.
 4. Install the build from the pushed commit. Replace only `main.js`,
    `manifest.json` and `styles.css` as needed and verify all three against the
-   build. Preserve settings and recovery data. Reload only Source Observer in
-   the running vault (`plugin:reload id=source-observer` in the Obsidian CLI).
+   build. Preserve settings and recovery data. Reload only Code Dock in
+   the running vault (`plugin:reload id=code-dock` in the Obsidian CLI).
 5. Restore the captured session and verify tabs, cursor, navigation history and
    the requested behavior. Return the CLI to its original state even on failure.
 

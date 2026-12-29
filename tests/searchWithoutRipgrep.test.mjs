@@ -22,7 +22,7 @@ before(() => {
 after(() => mock.restoreAll());
 
 async function fixture(t) {
-	const root = await fs.mkdtemp(path.join(os.tmpdir(), 'source-observer-no-rg-'));
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), 'code-dock-no-rg-'));
 	t.after(() => fs.rm(root, { recursive: true, force: true }));
 	assert.equal(await resolveRgExecutable(), null);
 	return root;

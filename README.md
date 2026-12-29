@@ -1,14 +1,14 @@
-# Source Observer
+# Code Dock
 
 A lightweight codebase viewer for [Obsidian](https://obsidian.md). Browse any folder on disk, read files with syntax highlighting, and review git changes — without leaving your vault.
 
-This repository extends [IceKhan13/obsidian-source-observer](https://github.com/IceKhan13/obsidian-source-observer)
-with PHP language navigation, fuzzy quick open, source tabs and additional editor themes.
-Originally created by [Iskandar Sitdikov](https://github.com/IceKhan13).
-This fork is maintained by [Foksler](https://github.com/Foksler).
+Code Dock started as a fork of [Source Observer](https://github.com/IceKhan13/obsidian-source-observer)
+by [Iskandar Sitdikov](https://github.com/IceKhan13) and is now a separate plugin
+with its own architecture, maintained by [Foksler](https://github.com/Foksler).
+Links that start with `obsidian://source-observer` still open here.
 The original author's MIT licence and Git history are preserved.
 
-![Source Observer](obsidian-plugin.png)
+![Code Dock](obsidian-plugin.png)
 
 ## Features
 
@@ -29,7 +29,7 @@ The original author's MIT licence and Git history are preserved.
 
 ## Usage
 
-1. Click the `</>` icon in the ribbon or run **Open Source Observer** from the command palette
+1. Click the `</>` icon in the ribbon or run **Open Code Dock** from the command palette
 2. Select **Open new project** (folder with a plus sign) in the toolbar to open one or more directories on your machine
 3. Browse files in the **Files** panel — click to open with syntax highlighting
 4. Switch to the **Changes** panel to see modified, added, and deleted files relative to git HEAD; click any file to view its diff
@@ -37,12 +37,12 @@ The original author's MIT licence and Git history are preserved.
 
 ## Open a source location from a link
 
-Open a project folder in Source Observer once. The project can live outside the
+Open a project folder in Code Dock once. The project can live outside the
 vault. For example, with the folder `callsrunner` open in the `context-docs` vault,
 this URI focuses the first digit of the Go version in `router/go.mod`:
 
 ```text
-obsidian://source-observer?vault=context-docs&file=router%2Fgo.mod&line=3&column=4
+obsidian://code-dock?vault=context-docs&file=router%2Fgo.mod&line=3&column=4
 ```
 
 - Include the exact vault name to route the link to the right window. Some
@@ -80,7 +80,7 @@ directory available and only link code you trust.
 
 ```sh
 herdr plugin link "$PWD/integrations/herdr" --enabled
-herdr plugin list --plugin local.source-observer --json
+herdr plugin list --plugin local.code-dock --json
 ```
 
 Hold **Control (⌃)** and left-click [go.mod · 1:15](https://so.invalid/#router/go.mod:1:15)
@@ -93,7 +93,7 @@ Herdr dispatches matching clicks locally. The path and coordinates live in the
 fragment. No web server or system URL registration is needed. Opening the link
 in a browser or using Cmd-click can skip Herdr's handler. If a browser opens,
 check the modifier, mouse capture and whether the link was split. Check the
-action log with `herdr plugin log list --plugin local.source-observer --limit 3`.
+action log with `herdr plugin log list --plugin local.code-dock --limit 3`.
 
 Suggested Codex instruction for the `callsrunner` workspace
 
@@ -115,10 +115,10 @@ To test Obsidian independently, use the direct URI. This skips Herdr and does
 not verify terminal click handling.
 
 ```sh
-open 'obsidian://source-observer?vault=context-docs&file=router%2Fgo.mod&line=3&column=4'
+open 'obsidian://code-dock?vault=context-docs&file=router%2Fgo.mod&line=3&column=4'
 ```
 
-To remove the integration, run `herdr plugin unlink local.source-observer`.
+To remove the integration, run `herdr plugin unlink local.code-dock`.
 This leaves the fork and the Obsidian plugin in place.
 
 **Fallback B** requires a separate local macOS app and a working click on a
@@ -132,9 +132,9 @@ no adapter or system handlers.
 
 ## Installation
 
-1. Copy `main.js`, `styles.css`, and `manifest.json` into `<vault>/.obsidian/plugins/source-observer/`
+1. Copy `main.js`, `styles.css`, and `manifest.json` into `<vault>/.obsidian/plugins/code-dock/`
 2. Enable the plugin in **Settings → Community plugins**
-3. Click the `</>` icon in the ribbon or run **Open Source Observer** from the command palette
+3. Click the `</>` icon in the ribbon or run **Open Code Dock** from the command palette
 
 ## Development
 
@@ -158,12 +158,12 @@ MIT
 
 ## Local code navigation
 
-Enable **Settings → Source observer → Replace Obsidian file explorer** to put
+Enable **Settings → Code dock → Replace Obsidian file explorer** to put
 source folders, folder tabs, search and Git changes in the left Files panel while
-Source Observer is active. Selecting its main tab or ribbon icon shows the source
+Code Dock is active. Selecting its main tab or ribbon icon shows the source
 tree; switching to a note restores Obsidian's Files panel. Clicking within the
 sidebar keeps the current workspace context. Code and diffs open in the main tab.
-Switching the setting off, closing Source Observer or disabling the plugin restores
+Switching the setting off, closing Code Dock or disabling the plugin restores
 Files. Moving the tree preserves open source files and folder state; the setting
 is off by default.
 
@@ -172,7 +172,7 @@ folder in the tree or opening a source file selects its owning repository, inclu
 nested repositories and Git worktrees. A non-Git selection hides the section.
 
 **Search everywhere** handles quick open and workspace search in a single modal. Press
-**Shift twice** while Source Observer has focus or run the **Search everywhere**
+**Shift twice** while Code Dock has focus or run the **Search everywhere**
 command. **All** searches files,
 PHP and Go symbols, the plugin's navigation actions and every text occurrence. Named
 results and text matches share a compact list above a read-only source preview.
@@ -221,14 +221,14 @@ the divider also supports **↑↓** when focused.
 counter covers the entire search. Query and filter state are retained per
 folder while the view is open.
 
-The first four entries in **Settings → Source observer → Keyboard shortcuts**
+The first four entries in **Settings → Code dock → Keyboard shortcuts**
 match the toolbar from left to right. **Open new project** and **Locate current
 file in tree** start unassigned. **Go back** and **Go forward** default to
 **Cmd/Ctrl+[** and **Cmd/Ctrl+]**.
 
 Select a shortcut field and press the desired combination. **Clear shortcut**
 removes it and **Restore default shortcut** restores its default. Conflicting
-assignments are rejected. Changes apply immediately while Source Observer has focus.
+assignments are rejected. Changes apply immediately while Code Dock has focus.
 **Double shift search** can be disabled independently. Plugin commands can
 also receive global shortcuts in Obsidian's **Hotkeys** settings.
 
@@ -265,7 +265,7 @@ and moves entries to the system Trash.
   Escape closes the window. Matching ignores case and tolerates gaps:
   `DashboardController` also finds `DashboardStatsController.php`, and exact
   filename matches rank first. The **Quick open file** command opens
-  the same window. These shortcuts apply while Source Observer has focus.
+  the same window. These shortcuts apply while Code Dock has focus.
 - **Search:** Cmd+Shift+F opens **Find in files**. The file-tree filter uses the
   same fuzzy filename matching as quick open. Match case, whole word, regular
   expressions and include/exclude globs are available. Content search respects ignore files and
@@ -308,11 +308,11 @@ and moves entries to the system Trash.
 
 PHP navigation requires a local Node.js executable and Intelephense. The plugin
 can auto-detect the server installed by Cursor/VS Code, or you can set both paths
-in **Settings → Source observer**. It starts one local server per project, stores
-its index under `~/.cache/source-observer-intelephense`, disables telemetry and
+in **Settings → Code dock**. It starts one local server per project, stores
+its index under `~/.cache/code-dock-intelephense`, disables telemetry and
 stops servers when the view closes. No code is uploaded to an external service.
 An optional Intelephense licence is not required for definitions, references,
-hover or symbols. Go navigation is opt-in: enable **Go language server** in **Settings → Source observer**.
+hover or symbols. Go navigation is opt-in: enable **Go language server** in **Settings → Code dock**.
 Install Go and `gopls` (`go install golang.org/x/tools/gopls@latest`), then set
 **Go path** and **Gopls path** if auto-detection does not find them. The plugin
 launches gopls directly and makes the selected Go executable available on its PATH.
@@ -325,10 +325,10 @@ the view stops the old server processes. Go to implementation and refactoring
 are not exposed.
 
 Run the checks with Node.js 24 or newer: `npm test`, `npm run lint` and `npm run build` before installing the three
-release files into `<vault>/.obsidian/plugins/source-observer/`. Real-server
+release files into `<vault>/.obsidian/plugins/code-dock/`. Real-server
 tests are skipped when their binaries are absent; search/framing tests always run.
-For Go integration tests with explicit paths, set `SOURCE_OBSERVER_GO` and
-`SOURCE_OBSERVER_GOPLS` to the executable paths before running `npm test`.
+For Go integration tests with explicit paths, set `CODE_DOCK_GO` and
+`CODE_DOCK_GOPLS` to the executable paths before running `npm test`.
 
 For an opt-in filename benchmark against Cursor's bundled ripgrep, run
 `node tests/searchBenchmark.mjs /absolute/project/path StatsController 10`.

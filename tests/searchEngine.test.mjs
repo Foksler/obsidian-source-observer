@@ -11,7 +11,7 @@ import { resolveRipgrep } from '../src/files/rgRunner.ts';
 const execFileAsync = promisify(execFile);
 
 async function fixture(t) {
-	const root = await mkdtemp(path.join(os.tmpdir(), 'source-observer-search-'));
+	const root = await mkdtemp(path.join(os.tmpdir(), 'code-dock-search-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	await execFileAsync('git', ['init', '-q'], { cwd: root });
 	return root;
@@ -146,7 +146,7 @@ test('quick open excludes Git-registered worktrees nested under an arbitrary dir
 });
 
 test('a non-Git parent detects registered sibling worktrees through their .git markers', async (t) => {
-	const root = await mkdtemp(path.join(os.tmpdir(), 'source-observer-container-'));
+	const root = await mkdtemp(path.join(os.tmpdir(), 'code-dock-container-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const main = path.join(root, 'predictions-main');
 	await mkdir(main, { recursive: true });
@@ -170,7 +170,7 @@ test('a non-Git parent detects registered sibling worktrees through their .git m
 });
 
 test('Include worktrees bypasses ignored ancestors but keeps worktree-local ignores', async (t) => {
-	const root = await mkdtemp(path.join(os.tmpdir(), 'source-observer-ignored-parent-'));
+	const root = await mkdtemp(path.join(os.tmpdir(), 'code-dock-ignored-parent-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const main = path.join(root, 'predictions-main');
 	await mkdir(main, { recursive: true });

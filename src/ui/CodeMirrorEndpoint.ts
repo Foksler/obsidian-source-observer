@@ -12,8 +12,8 @@ export function createCodeMirrorEndpoint(spec:LanguageConnectionSpec,events:Conn
  const client=new LSPClient({rootUri:pathToFileURL(spec.root).href,timeout:20000,initializationOptions:adapter.initializationOptions?.(spec.root),
   workspace:current=>new ViewerWorkspace(current,async()=>null,adapter.languageId,readDocument),
   notificationHandlers:{
-   [adapter.indexingNotifications?.start??'$/sourceObserver/unusedStart']:()=>{events.indexing(true);return true;},
-   [adapter.indexingNotifications?.end??'$/sourceObserver/unusedEnd']:()=>{events.indexing(false);return true;},
+   [adapter.indexingNotifications?.start??'$/codeDock/unusedStart']:()=>{events.indexing(true);return true;},
+   [adapter.indexingNotifications?.end??'$/codeDock/unusedEnd']:()=>{events.indexing(false);return true;},
   },extensions:[{clientCapabilities:{workspace:{configuration:true}}}],
  });
  const workspace=client.workspace as ViewerWorkspace;void client.initializing.catch(()=>{});

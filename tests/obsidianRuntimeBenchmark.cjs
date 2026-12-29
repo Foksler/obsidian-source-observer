@@ -3,12 +3,12 @@
 module.exports = async function run(app, configPath, outputPath) {
  const fs = require('fs'), path = require('path'), crypto = require('crypto');
  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
- const plugin = app.plugins.plugins['source-observer'];
- const view = require('./helpers/installedViewAccess.cjs')(app.workspace.getLeavesOfType('source-observer')[0]?.view);
- if (!plugin || !view) throw new Error('Open Source Observer in the target vault first');
+ const plugin = app.plugins.plugins['code-dock'];
+ const view = require('./helpers/installedViewAccess.cjs')(app.workspace.getLeavesOfType('code-dock')[0]?.view);
+ if (!plugin || !view) throw new Error('Open Code Dock in the target vault first');
  if (view.codePane.dirty || view.codePane.conflictPath) throw new Error('Save or resolve the current document before benchmarking');
  const digest = data => crypto.createHash('sha256').update(data).digest('hex');
- const pluginDir = path.join(app.vault.adapter.getBasePath(), app.vault.configDir, 'plugins', 'source-observer');
+ const pluginDir = path.join(app.vault.adapter.getBasePath(), app.vault.configDir, 'plugins', 'code-dock');
  const settingsPath = path.join(pluginDir, 'data.json'), settingsBytes = fs.readFileSync(settingsPath);
  const original = { settings: JSON.parse(JSON.stringify(plugin.settings)), folder: view.repoPath,
   folders: [...view.folderPaths], sessions: new Map(view.folderSessions), previews: new Set(view.previewFiles),

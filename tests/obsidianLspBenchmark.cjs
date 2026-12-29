@@ -2,9 +2,9 @@
 module.exports = async function run(app, configPath, outputPath) {
  const fs = require('fs'), crypto = require('crypto');
  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
- const view = require('./helpers/installedViewAccess.cjs')(app.workspace.getLeavesOfType('source-observer')[0]?.view);
- const plugin = app.plugins.plugins['source-observer'];
- if (!view || !plugin.settings.phpLsp) throw new Error('Open Source Observer with PHP enabled');
+ const view = require('./helpers/installedViewAccess.cjs')(app.workspace.getLeavesOfType('code-dock')[0]?.view);
+ const plugin = app.plugins.plugins['code-dock'];
+ if (!view || !plugin.settings.phpLsp) throw new Error('Open Code Dock with PHP enabled');
  const project = config.projects.find(item => item.id === 'gloriamin');
  const existing = new Map(view.searchLsps), samples = [], counts = [];
  const query = 'Prediction';
@@ -21,7 +21,7 @@ module.exports = async function run(app, configPath, outputPath) {
  const percentile = (values, q) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * q) - 1];
  const result = { schema: 2, project: project.id, root: project.root, query, startedAt: new Date().toISOString(),
   harnessSha256: crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),
-  profile: 'PHP background workspace symbols through installed SourceObserverView.searchSymbols; first request includes startup/indexing wait; OS cache uncontrolled; not textDocument/didChange acceptance',
+  profile: 'PHP background workspace symbols through installed CodeDockView.searchSymbols; first request includes startup/indexing wait; OS cache uncontrolled; not textDocument/didChange acceptance',
   go: { measured: false, reason: 'Go disabled in current profile; gopls not present on shell PATH' } };
  try {
   result.corpusBefore=corpus();

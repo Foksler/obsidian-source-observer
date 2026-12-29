@@ -1,6 +1,6 @@
 {
-	"name": "source-observer",
-	"version": "1.0.3",
+	"name": "code-dock",
+	"version": "1.0.0",
 	"description": "Browse local codebases, view syntax-highlighted files, and review Git diffs without leaving your vault.",
 	"main": "main.js",
 	"type": "module",

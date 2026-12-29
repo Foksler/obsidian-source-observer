@@ -1,6 +1,6 @@
 import { ItemView, Notice, type App, type View, type ViewState, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 
-export const EXPLORER_VIEW_TYPE = 'source-observer-explorer';
+export const EXPLORER_VIEW_TYPE = 'code-dock-explorer';
 
 export interface ExplorerOwner {
 	view: ItemView;
@@ -26,7 +26,7 @@ export class SourceExplorerView extends ItemView {
 	async onOpen() {
 		this.contentEl.addClass('so-root');
 		this.contentEl.addClass('so-explorer-host');
-		const button = this.contentEl.createEl('button', { text: 'Open source observer' });
+		const button = this.contentEl.createEl('button', { text: 'Open code dock' });
 		this.registerDomEvent(button, 'click', this.openSource);
 	}
 	mount(owner: ExplorerOwner) {

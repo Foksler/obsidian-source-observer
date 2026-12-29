@@ -20,8 +20,8 @@ const shims = {
 		export class TFile {} export const MarkdownRenderer = {}, Platform = { isMacOS: true };
 	`,
 	'./ui/index.ts': `
-		export const VIEW_TYPE = 'source-observer';
-		export class SourceObserverView {
+		export const VIEW_TYPE = 'code-dock';
+		export class CodeDockView {
 			static commands = [];
 			targets = [];
 			async openSourceLink(target) { this.targets.push(target); return true; }
@@ -37,7 +37,7 @@ const bundle = await build({
 		api.onLoad({ filter: /.*/, namespace: 'shim' }, ({ path }) => ({ contents: shims[path] }));
 	} }],
 });
-const { default: SourceObserverPlugin, Notice } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
+const { default: CodeDockPlugin, Notice } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].contents).toString('base64')}`);
 
 test('the registered protocol validates links before activating a source view and reuses the leaf', async t => {
 	const temp = await realpath(await mkdtemp(path.join(tmpdir(), 'source-protocol-')));
@@ -46,7 +46,7 @@ test('the registered protocol validates links before activating a source view an
 	await mkdir(rootPath);
 	await writeFile(filePath, 'module example.invalid/router\n\ngo 1.24\n');
 
-	const plugin = new SourceObserverPlugin();
+	const plugin = new CodeDockPlugin();
 	const leaves = [], reveals = [];
 	plugin.loadData = async () => ({ openedFolderPaths: [rootPath] });
 	plugin.app = {
@@ -64,9 +64,10 @@ test('the registered protocol validates links before activating a source view an
 	};
 	await plugin.onload();
 	t.after(() => plugin.onunload());
-	const link = { action: 'source-observer', vault: 'context-docs', file: 'router/go.mod', line: '3', column: '4' };
+	const link = { action: 'code-dock', vault: 'context-docs', file: 'router/go.mod', line: '3', column: '4' };
 	const handle = plugin.protocols.get(link.action);
 	assert.equal(typeof handle, 'function');
+	assert.equal(typeof plugin.protocols.get('source-observer'), 'function');
 	for (const invalid of [{ file: 'router/../router/go.mod' }, { line: '0' }, { command: 'open' }]) {
 		await handle({ ...link, ...invalid });
 		assert.ok(Notice.messages.pop());
@@ -89,4 +90,20 @@ test('the registered protocol validates links before activating a source view an
 	assert.equal(reveals.at(-1), leaves[0]);
 	assert.equal(Notice.messages.length, 1);
 	assert.ok(Notice.messages[0]);
+});
+
+test('the plugin loads while another plugin owns the legacy link action', async t => {
+	const plugin = new CodeDockPlugin();
+	const register = plugin.registerObsidianProtocolHandler.bind(plugin);
+	plugin.registerObsidianProtocolHandler = (action, handler) => {
+		if (action === 'source-observer') throw new Error('already registered');
+		register(action, handler);
+	};
+	plugin.loadData = async () => ({});
+	plugin.app = { vault: {}, workspace: { on() {}, onLayoutReady() {}, getLeavesOfType: () => [] } };
+	t.mock.method(console, 'warn', () => {});
+	await plugin.onload();
+	t.after(() => plugin.onunload());
+	assert.equal(typeof plugin.protocols.get('code-dock'), 'function');
+	assert.equal(plugin.protocols.has('source-observer'), false);
 });

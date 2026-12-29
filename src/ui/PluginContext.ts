@@ -1,5 +1,5 @@
 import type {Events} from 'obsidian';
-import type {SourceObserverSettings} from '../app/index.ts';
+import type {CodeDockSettings} from '../app/index.ts';
 import type {DocumentStore} from '../documents/index.ts';
 import type {FileObservationRuntime} from '../files/index.ts';
 import type {GitRepositoryStore} from '../git/index.ts';
@@ -10,7 +10,7 @@ import type {ExplorerDock} from '../obsidian/index.ts';
 import type {showFileContextMenu} from './fileContextMenu.ts';
 /** Services required by a view. The plugin composition root satisfies this structurally. */
 export interface PluginContext {
- settings:SourceObserverSettings;settingsEvents:Events;documents:DocumentStore;
+ settings:CodeDockSettings;settingsEvents:Events;documents:DocumentStore;
  observations:FileObservationRuntime;repositories:GitRepositoryStore;worktrees:WorktreeDiscovery;
  search:SearchRuntime;languages:CodeMirrorLanguageRuntime;explorerDock:ExplorerDock;
  saveSettings():Promise<void>;persistDocumentRecovery():void;

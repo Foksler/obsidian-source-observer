@@ -8,7 +8,7 @@ import { resolveRgExecutable, streamRipgrep } from '../src/files/rgRunner.ts';
 import { searchContent, searchContentFallback } from './helpers/legacySearchEngine.ts';
 
 async function fixture(t, text) {
-	const root = await mkdtemp(path.join(os.tmpdir(), 'source-observer-page-'));
+	const root = await mkdtemp(path.join(os.tmpdir(), 'code-dock-page-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	await writeFile(path.join(root, 'source.txt'), text);
 	return root;

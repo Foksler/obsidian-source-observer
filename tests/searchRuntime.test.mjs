@@ -9,7 +9,7 @@ import { searchEverywhere } from '../src/search/searchEverywhere.ts';
 
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 async function fixture(t) {
- const root = await mkdtemp(path.join(os.tmpdir(), 'source-observer-search-runtime-'));
+ const root = await mkdtemp(path.join(os.tmpdir(), 'code-dock-search-runtime-'));
  t.after(() => rm(root, {recursive: true, force: true})); return root;
 }
 

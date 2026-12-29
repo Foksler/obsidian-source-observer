@@ -8,7 +8,7 @@ export class LanguageNotices {
         const key = event.key;
         if (event.type === 'message') {
             if (event.message)
-                new Notice(`Source Observer: ${event.message}`);
+                new Notice(`Code Dock: ${event.message}`);
             return;
         }
         if (event.type === 'indexing') {
@@ -18,7 +18,7 @@ export class LanguageNotices {
                 this.indexing.set(key, new Notice(`Indexing ${event.name} in ${path.basename(event.root)}…`, 0));
         }
         else
-            new Notice(`Source Observer: ${event.name} in ${path.basename(event.root)}: ${event.error?.message ?? 'Server unavailable'}`);
+            new Notice(`Code Dock: ${event.name} in ${path.basename(event.root)}: ${event.error?.message ?? 'Server unavailable'}`);
     }
     dispose() {
         for (const notice of this.indexing.values())

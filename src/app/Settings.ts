@@ -5,7 +5,7 @@ import {DEFAULT_EXCLUDED_FILES} from '../files/index.ts';
 export type SyntaxTheme = 'obsidian' | 'cursor-monokai' | 'dark-plus' | 'one-dark';
 
 /** Persisted plugin settings stored in `data.json`. */
-export interface SourceObserverSettings {
+export interface CodeDockSettings {
 	replaceFileExplorer: boolean;
 	shortcuts: SearchShortcuts;
 	doubleShiftSearch: boolean;
@@ -30,7 +30,7 @@ export interface SourceObserverSettings {
 	ripgrepPath: string;
 }
 
-export const DEFAULT_SETTINGS: SourceObserverSettings = {
+export const DEFAULT_SETTINGS: CodeDockSettings = {
 	replaceFileExplorer: false,
 	shortcuts: DEFAULT_SHORTCUTS,
 	doubleShiftSearch: true,

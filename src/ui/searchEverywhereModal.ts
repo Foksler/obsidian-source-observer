@@ -1,7 +1,7 @@
 import { App, Component, Modal, setIcon } from 'obsidian';
 import { FindInFilesPreview } from './findInFilesPreview.ts';
 import { addVerticalSplitter } from './verticalSplitter.ts';
-import type { SourceObserverSettings } from '../app/index.ts';
+import type { CodeDockSettings } from '../app/index.ts';
 import type { SearchOptions } from '../search/index.ts';
 import {
 	searchEverywhere, SEARCH_TABS, SEARCH_TAB_LABELS,
@@ -42,7 +42,7 @@ export class SearchEverywhereModal extends Modal {
 
 	constructor(app: App, private context: EverywhereContext, private tab: SearchTab,
 		private select: (result: EverywhereResult) => void, private didClose: (state: EverywhereState) => void,
-		private settings: SourceObserverSettings, private initial?: EverywhereState) {
+		private settings: CodeDockSettings, private initial?: EverywhereState) {
 		super(app);
 		this.availableRoots = [...new Set(context.roots ?? [context.root])];
 		this.options = { ...initial?.options };

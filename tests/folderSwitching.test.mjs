@@ -13,7 +13,7 @@ const tempDir = await realpath(await mkdtemp(path.join(tmpdir(), 'so-folder-swit
 const bundlePath = path.join(tempDir, 'view.mjs');
 await build({
 	stdin: {
-		contents: `export { SourceObserverView } from './src/ui/view.ts';`,
+		contents: `export { CodeDockView } from './src/ui/view.ts';`,
 		resolveDir: process.cwd(),
 		sourcefile: 'folder-switching-test-entry.ts',
 	},
@@ -58,7 +58,7 @@ await build({
 				'./symbolPicker': 'export class SymbolPicker {}',
 				'./searchEverywhereModal': 'export class SearchEverywhereModal {}',
 				'../obsidian/index': `
-					export class MarkdownPreview {} export const EXPLORER_VIEW_TYPE='source-observer-explorer';
+					export class MarkdownPreview {} export const EXPLORER_VIEW_TYPE='code-dock-explorer';
 					export function isMarkdownFile(filePath) { return filePath.endsWith('.md'); }
 				`,
 				'./lspNavigation': `
@@ -93,7 +93,7 @@ await build({
 		},
 	}],
 });
-const { SourceObserverView } = await import(pathToFileURL(bundlePath).href);
+const { CodeDockView } = await import(pathToFileURL(bundlePath).href);
 
 test.after(async () => rm(tempDir, { recursive: true, force: true }));
 
@@ -189,7 +189,7 @@ function setupView(activePath, paths = [activePath]) {
 			this.state.active = structuredClone(tab);
 		},
 	};
-	const view = new SourceObserverView({}, plugin);
+	const view = new CodeDockView({}, plugin);
 	const fileTree = {
 		getRepositoryContexts() { return []; },
 		async refreshGitStatus() {},
@@ -321,11 +321,11 @@ test('filesystem creation events refresh the active tree even in a non-Git folde
 	const { view } = setupView(root);
 	globalThis.window.setTimeout = setTimeout;
 	globalThis.window.clearTimeout = clearTimeout;
-	view.stopWatching = () => SourceObserverView.prototype.stopWatching.call(view);
+	view.stopWatching = () => CodeDockView.prototype.stopWatching.call(view);
 	const refreshed = deferred();
 	view.fileTree.refresh = async () => refreshed.resolve(view.workspaceSession.activeFolder);
 	t.after(() => view.stopWatching());
-	SourceObserverView.prototype.startWatching.call(view);
+	CodeDockView.prototype.startWatching.call(view);
 	assert.ok(view.observation.watchers.length > 0);
 	// macOS subscribes to FSEvents asynchronously, especially while other test files build bundles.
 	if (process.platform === 'darwin') await new Promise(resolve => setTimeout(resolve, 100));
@@ -339,7 +339,7 @@ test('filesystem creation events refresh the active tree even in a non-Git folde
 });
 
 test('Markdown preview toggles inside its code tab and is restored after a folder switch', async () => {
-	const a = '/tmp/source-observer-folder-a', b = '/tmp/source-observer-folder-b';
+	const a = '/tmp/code-dock-folder-a', b = '/tmp/code-dock-folder-b';
 	const readme = `${a}/README.md`;
 	const { view, codePane, editorTabs } = setupView(a, [a, b]);
 	view.workspaceSession.recents = [];
@@ -362,8 +362,8 @@ test('Markdown preview toggles inside its code tab and is restored after a folde
 
 test('backup polling refreshes the tree and the open file when filesystem events are missed', async t => {
 	const { view, codePane } = setupView('/tmp/so-poll-a', ['/tmp/so-poll-a', '/tmp/so-poll-b']);
-	view.startWatching=()=>SourceObserverView.prototype.startWatching.call(view);
- view.stopWatching=()=>SourceObserverView.prototype.stopWatching.call(view);
+	view.startWatching=()=>CodeDockView.prototype.startWatching.call(view);
+ view.stopWatching=()=>CodeDockView.prototype.stopWatching.call(view);
  t.after(()=>view.stopWatching());
 	let poll;
 	const open = view.plugin.observations.open.bind(view.plugin.observations);
@@ -383,8 +383,8 @@ test('backup polling refreshes the tree and the open file when filesystem events
 test('reselecting the folder during Git discovery keeps polling after EMFILE', async t => {
 	const root = '/tmp/so-poll-b';
 	const { view, harness } = setupView('/tmp/so-poll-a', ['/tmp/so-poll-a', root]);
-	view.startWatching = () => SourceObserverView.prototype.startWatching.call(view);
-	view.stopWatching = () => SourceObserverView.prototype.stopWatching.call(view);
+	view.startWatching = () => CodeDockView.prototype.startWatching.call(view);
+	view.stopWatching = () => CodeDockView.prototype.stopWatching.call(view);
 	t.after(() => view.stopWatching());
 	let poll;
 	const open = view.plugin.observations.open.bind(view.plugin.observations);
@@ -417,7 +417,7 @@ test('reselecting the folder during Git discovery keeps polling after EMFILE', a
 });
 
 test('choosing text in another folder switches sessions before opening the exact occurrence', async () => {
-	const a = '/tmp/source-observer-folder-a', b = '/tmp/source-observer-folder-b';
+	const a = '/tmp/code-dock-folder-a', b = '/tmp/code-dock-folder-b';
 	const { view, codePane } = setupView(a, [a, b]);
 	codePane.state = { name: 'A', currentPath: `${a}/A.php`, location: { line: 19, column: 8 } };
 	const visits = [];
@@ -501,7 +501,7 @@ test('source links recheck file containment after revealing a docked leaf', asyn
 });
 
 test('a cancelled folder activation cannot open its stale result after the user switches elsewhere', async () => {
-	const a = '/tmp/source-observer-folder-a', b = '/tmp/source-observer-folder-b';
+	const a = '/tmp/code-dock-folder-a', b = '/tmp/code-dock-folder-b';
 	const { view, harness, codePane } = setupView(a, [a, b]);
 	const pending = deferred();
 	harness.worktreeResult.set(b, pending);
@@ -517,7 +517,7 @@ test('a cancelled folder activation cannot open its stale result after the user 
 });
 
 test('a late result open cannot steal focus after switching folder sessions', async () => {
-	const a = '/tmp/source-observer-folder-a', b = '/tmp/source-observer-folder-b';
+	const a = '/tmp/code-dock-folder-a', b = '/tmp/code-dock-folder-b';
 	const { view, codePane } = setupView(a, [a, b]);
 	const pending = deferred();
 	let focused = 0;
@@ -531,8 +531,8 @@ test('a late result open cannot steal focus after switching folder sessions', as
 });
 
 test('folder switches preserve and restore independent tabs, editor cursor and filters, and warm the filename index', async () => {
-	const a = '/tmp/source-observer-folder-a';
-	const b = '/tmp/source-observer-folder-b';
+	const a = '/tmp/code-dock-folder-a';
+	const b = '/tmp/code-dock-folder-b';
 	const { view, harness, codePane, editorTabs } = setupView(a, [a, b]);
 	codePane.state = { name: 'A', currentPath: `${a}/src/A.php`, location: { line: 19, column: 8, scrollTop: 413 } };
 	editorTabs.state = {
@@ -566,8 +566,8 @@ test('folder switches preserve and restore independent tabs, editor cursor and f
 });
 
 test('late folder-tree callback after rapid A to B to A cannot replace the active A state or start B watching', async () => {
-	const a = '/tmp/source-observer-rapid-a';
-	const b = '/tmp/source-observer-rapid-b';
+	const a = '/tmp/code-dock-rapid-a';
+	const b = '/tmp/code-dock-rapid-b';
 	const { view, harness, codePane } = setupView(a, [a, b]);
 	const lateTree = deferred();
 	const lateWorktrees = deferred();
@@ -591,8 +591,8 @@ test('late folder-tree callback after rapid A to B to A cannot replace the activ
 });
 
 test('late Git refresh from a deactivated folder cannot replace active changes or start its watcher', async () => {
-	const a = '/tmp/source-observer-git-a';
-	const b = '/tmp/source-observer-git-b';
+	const a = '/tmp/code-dock-git-a';
+	const b = '/tmp/code-dock-git-b';
 	const { view, harness } = setupView(a, [a, b]);
 	const lateGit = deferred();
 	const lateChanges = deferred();
@@ -617,7 +617,7 @@ test('late Git refresh from a deactivated folder cannot replace active changes o
 });
 
 test('closing the final folder clears persisted folder selection', async () => {
-	const a = '/tmp/source-observer-close-last';
+	const a = '/tmp/code-dock-close-last';
 	const { view, codePane } = setupView(a, [a]);
 	await view.closeFolder(a);
 	assert.deepEqual(view.workspaceSession.folders, []);
@@ -629,7 +629,7 @@ test('closing the final folder clears persisted folder selection', async () => {
 });
 
 test('Locate uses the active diff tab, clears the tree filter and expands the Files section', async () => {
- const root = '/tmp/source-observer-locate';
+ const root = '/tmp/code-dock-locate';
  const { view, editorTabs, codePane } = setupView(root);
  const file = `${root}/src/Changed.php`;
  codePane.state.currentPath = `${root}/Other.php`;
@@ -797,7 +797,7 @@ test('changing enabled languages replaces navigation and clears search-only clie
 	view.searchLsps = new Map();
 	view.plugin.settings.phpLsp = true;
 	view.plugin.settings.goLsp = false;
-	const sync = () => SourceObserverView.prototype.syncNavigation.call(view);
+	const sync = () => CodeDockView.prototype.syncNavigation.call(view);
 	sync();
 	const php = view.languageNavigation;
 	assert.deepEqual(php.adapters, ['php']);
@@ -845,7 +845,7 @@ test('a Git status error retains rows and counts from the same repository and re
 });
 
 test('view commands preserve palette IDs, toolbar order and searchable actions', () => {
-	const commands = SourceObserverView.commands;
+	const commands = CodeDockView.commands;
 	assert.equal(new Set(commands.map(c => c.id)).size, commands.length);
 	assert.deepEqual(commands.filter(c => c.palette).map(c => c.id).sort(), [
 		'document-symbols', 'open-folders', 'quick-open', 'restart-php-navigation',
@@ -876,7 +876,7 @@ test('configured shortcuts run the same four toolbar actions and can be cleared 
 	view.locateCurrentFile = () => calls.push('locate');
 	codePane.goBack = () => calls.push('back');
 	codePane.goForward = () => calls.push('forward');
-	for (const command of SourceObserverView.commands.filter(c => c.icon)) command.run(view);
+	for (const command of CodeDockView.commands.filter(c => c.icon)) command.run(view);
 	assert.deepEqual(calls, ['open', 'locate', 'back', 'forward']);
 
 	view.plugin.settings.shortcuts = {

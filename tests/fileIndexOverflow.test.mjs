@@ -7,7 +7,7 @@ import test from 'node:test';
 import { build } from 'esbuild';
 
 test('a filename beyond the bounded shared index is still found and ranked before loading more', async (t) => {
-	const dir = await mkdtemp(path.join(os.tmpdir(), 'source-observer-index-overflow-'));
+	const dir = await mkdtemp(path.join(os.tmpdir(), 'code-dock-index-overflow-'));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	const bundle = path.join(dir, 'index.mjs');
 	await build({ entryPoints: ['tests/helpers/legacyFileIndex.ts'], bundle: true, platform: 'node', format: 'esm', outfile: bundle,

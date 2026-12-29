@@ -2,14 +2,14 @@
 module.exports = async function run(app, configPath, outputPath) {
  const fs = require('fs'), path = require('path'), crypto = require('crypto');
  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
- const plugin = app.plugins.plugins['source-observer'], view = require('./helpers/installedViewAccess.cjs')(app.workspace.getLeavesOfType('source-observer')[0]?.view);
- if (!view || view.codePane.dirty || view.codePane.conflictPath) throw new Error('Open a clean Source Observer view first');
- const settingsPath = path.join(app.vault.adapter.getBasePath(), app.vault.configDir, 'plugins/source-observer/data.json');
+ const plugin = app.plugins.plugins['code-dock'], view = require('./helpers/installedViewAccess.cjs')(app.workspace.getLeavesOfType('code-dock')[0]?.view);
+ if (!view || view.codePane.dirty || view.codePane.conflictPath) throw new Error('Open a clean Code Dock view first');
+ const settingsPath = path.join(app.vault.adapter.getBasePath(), app.vault.configDir, 'plugins/code-dock/data.json');
  const bytes = fs.readFileSync(settingsPath), settings = JSON.parse(JSON.stringify(plugin.settings));
  const original = { folder: view.repoPath, folders: [...view.folderPaths], sessions: new Map(view.folderSessions),
   editor: view.codePane.captureSession(), tabs: view.editorTabs.captureState(),
   treeQuery: view.treeSearchInput.value, changesQuery: view.changesQuery, previews: new Set(view.previewFiles), recent: [...view.recentFiles] };
- const root = fs.mkdtempSync('/private/tmp/source-observer-perf-'), target = path.join(root, 'sample.ts');
+ const root = fs.mkdtempSync('/private/tmp/code-dock-perf-'), target = path.join(root, 'sample.ts');
  const initial = Array.from({ length: 500 }, (_, i) => `export const item${i} = ${i};`).join('\n') + '\n';
  fs.writeFileSync(target, initial);
  const result = { schema: 1, fixtureBytes: Buffer.byteLength(initial), rounds: config.rounds, warmups: config.warmups,

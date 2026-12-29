@@ -31,7 +31,7 @@ test('saved exclusions are trimmed and invalid data restores the defaults', () =
 });
 
 test('plugin exclusions apply to the filename inventory, quick open and content search', async (t) => {
-	const root = await mkdtemp(path.join(os.tmpdir(), 'source-observer-exclusions-'));
+	const root = await mkdtemp(path.join(os.tmpdir(), 'code-dock-exclusions-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	for (const name of ['.DS_Store', 'src/.DS_Store', 'src/app.ts', 'out/main.js', 'src/out/gen.ts']) {
 		await mkdir(path.dirname(path.join(root, name)), { recursive: true });

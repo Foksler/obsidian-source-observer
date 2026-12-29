@@ -1,13 +1,13 @@
 import { App, Component, Notice, Platform, PluginSettingTab, Setting, type Plugin } from 'obsidian';
 import {
 	DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, shortcutFromEvent, shortcutLabel, sameShortcut,
-	type ShortcutAction, type SourceObserverSettings, type SyntaxTheme,
+	type ShortcutAction, type CodeDockSettings, type SyntaxTheme,
 } from '../app/index.ts';
 import { detectGo, detectGopls, detectIntelephense, detectNode } from '../desktop/index.ts';
 import { normalizeExcludedFiles, resolveRipgrep, type RipgrepResolution } from '../files/index.ts';
 
-interface SettingsHost extends Plugin { settings: SourceObserverSettings; saveSettings(): Promise<void> }
-type KeysOf<T> = { [K in keyof SourceObserverSettings]: SourceObserverSettings[K] extends T ? K : never }[keyof SourceObserverSettings];
+interface SettingsHost extends Plugin { settings: CodeDockSettings; saveSettings(): Promise<void> }
+type KeysOf<T> = { [K in keyof CodeDockSettings]: CodeDockSettings[K] extends T ? K : never }[keyof CodeDockSettings];
 
 function ripgrepDescription(found: RipgrepResolution): string {
 	const skipped = found.configuredError ? `${found.configuredPath} is ${found.configuredError}. ` : '';
@@ -17,7 +17,7 @@ function ripgrepDescription(found: RipgrepResolution): string {
 	return `${skipped}Using ${found.executable}${found.source === 'auto' ? ' (auto-detected)' : ''}. Leave empty to auto-detect.`;
 }
 /** Obsidian settings tab for configuring font size and hidden-file visibility. */
-export class SourceObserverSettingTab extends PluginSettingTab {
+export class CodeDockSettingTab extends PluginSettingTab {
 	plugin: SettingsHost;
 	private shortcutListeners = new Component();
 
@@ -52,7 +52,7 @@ export class SourceObserverSettingTab extends PluginSettingTab {
 			}));
 
 		toggle('replaceFileExplorer', 'Replace Obsidian file explorer',
-			'Show source folders in the left files panel while the source observer tab is active. Switching to a note restores Obsidian files. Code and diffs stay in the main tab.');
+			'Show source folders in the left files panel while the code dock tab is active. Switching to a note restores Obsidian files. Code and diffs stay in the main tab.');
 		toggle('doubleShiftSearch', 'Double shift search', 'Open search everywhere with two shift taps while the source view has focus.');
 		this.showShortcuts();
 		fontSize('fontSize', 'Font size', 'Code viewer font size in px');

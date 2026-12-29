@@ -1,12 +1,12 @@
-id = "local.source-observer"
-name = "Source Observer links"
+id = "local.code-dock"
+name = "Code Dock links"
 version = "0.1.0"
 min_herdr_version = "0.9.5"
 platforms = ["macos"]
 
 [[actions]]
 id = "open"
-title = "Open in Source Observer"
+title = "Open in Code Dock"
 command = ["node", "open.mjs"]
 
 [[link_handlers]]

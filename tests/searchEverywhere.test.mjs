@@ -12,7 +12,7 @@ import { searchContent, searchContentFallback } from './helpers/legacySearchEngi
 
 async function fixture(t) {
  const search=new SearchRuntime(getRegisteredWorktrees);t.after(()=>search.dispose());
-	const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'source-observer-everywhere-')));
+	const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'code-dock-everywhere-')));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	await mkdir(path.join(root, 'src'));
 	await writeFile(path.join(root, 'src', 'DashboardController.php'), '<?php\nDashboard needle\n');

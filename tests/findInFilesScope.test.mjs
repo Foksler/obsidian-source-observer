@@ -9,7 +9,7 @@ import { initialFindState, findModules, moduleForPath, searchFindInFiles } from 
 
 async function fixture(t) {
  const search=new SearchRuntime(getRegisteredWorktrees);t.after(()=>search.dispose());
-	const parent = await mkdtemp(path.join(os.tmpdir(), 'source-observer-find-'));
+	const parent = await mkdtemp(path.join(os.tmpdir(), 'code-dock-find-'));
 	t.after(() => rm(parent, { recursive: true, force: true }));
 	const root = path.join(parent, 'active');
 	await mkdir(path.join(root, 'module-a', 'src', 'nested'), { recursive: true });

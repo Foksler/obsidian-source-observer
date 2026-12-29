@@ -1,5 +1,5 @@
 // Run from either checkout with the same script and corpus, e.g.
-// node tests/fileQueryBenchmark.mjs /path/to/old/source-observer
+// node tests/fileQueryBenchmark.mjs /path/to/old/code-dock
 // Optional second argument: project folder for a real (filename-only) inventory.
 // No source contents, filenames or machine-specific paths are printed.
 import { createHash } from 'node:crypto';

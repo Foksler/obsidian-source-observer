@@ -25,7 +25,7 @@ import { LspNavigation, navigationAdapters } from './lspNavigation.ts';
 import { renderDiff } from './renderDiff.ts';
 import { MarkdownPreview, isMarkdownFile } from '../obsidian/index.ts';
 
-export const VIEW_TYPE = 'source-observer';
+export const VIEW_TYPE = 'code-dock';
 
 /** Debounce delay for the file-tree search input, in ms. */
 const SEARCH_DEBOUNCE_MS = 0;
@@ -42,10 +42,10 @@ interface ViewCommand {
 	icon?: string;
 	palette?: boolean;
 	actionOrder?: number;
-	run: (view: SourceObserverView) => void;
+	run: (view: CodeDockView) => void;
 }
 
-export class SourceObserverView extends ItemView {
+export class CodeDockView extends ItemView {
 	/** Toolbar order follows this list. Palette IDs are persisted by Obsidian. */
 	static readonly commands: readonly ViewCommand[] = [
 		{ id: 'open-folders', name: SHORTCUT_ACTIONS.openProject, icon: 'folder-plus', palette: true, run: v => void v.openFolderDialog() },
@@ -176,7 +176,7 @@ export class SourceObserverView extends ItemView {
 	}
 
 	getViewType() { return VIEW_TYPE; }
-	getDisplayText() { return 'Source observer'; }
+	getDisplayText() { return 'Code dock'; }
 	getIcon() { return 'code-2'; }
 
 	async onOpen() {
@@ -193,7 +193,7 @@ export class SourceObserverView extends ItemView {
 		applySidebarFontSize();
 		registerDoubleShiftSearch(this, root,
 			() => !this.closed && this.plugin.settings.doubleShiftSearch !== false,
-			() => this.app.workspace.getActiveViewOfType(SourceObserverView) === this || this.plugin.explorerDock.isActive(this),
+			() => this.app.workspace.getActiveViewOfType(CodeDockView) === this || this.plugin.explorerDock.isActive(this),
 			() => this.openSearchEverywhere(), (target) => root.contains(target) || sidebar.contains(target));
 		this.folderTabs = new FolderTabs(sidebar.createDiv(),
 			(dir) => { void this.activateFolder(dir).catch(() => new Notice('Could not open this folder.')); },
@@ -211,7 +211,7 @@ export class SourceObserverView extends ItemView {
 		// ── Right pane ────────────────────────────────────────────────
 		const main = root.createDiv({ cls: 'so-main' });
 		const toolbar = main.createDiv({ cls: 'so-toolbar' });
-		for (const { icon, name, run } of SourceObserverView.commands) {
+		for (const { icon, name, run } of CodeDockView.commands) {
 			if (icon) this.addToolbarButton(toolbar, icon, name, () => run(this));
 		}
 		this.markdownPreview = this.addChild(new MarkdownPreview(this.app));
@@ -630,7 +630,7 @@ export class SourceObserverView extends ItemView {
 		if (!this.workspaceSession.activeFolder) { new Notice('Open a folder first.'); return; }
 		if (this.everywhere) { this.everywhere.setTab(tab); return; }
 		this.findInFiles?.close();
-		const actions: SearchAction[] = SourceObserverView.commands
+		const actions: SearchAction[] = CodeDockView.commands
 			.filter(command => command.actionOrder !== undefined)
 			.sort((a, b) => a.actionOrder! - b.actionOrder!)
 			.map(({ id, name, run }) => ({ id, name, run: () => run(this) }));

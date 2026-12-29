@@ -28,8 +28,8 @@ const { LspNavigation, phpAdapter, goAdapter, findGoRoot, goLanguageId, createGo
 	ViewerWorkspace, createTestLanguageRuntime, detectGo, detectGopls, navigationAdapters } = await import(pathToFileURL(bundle).href);
 test.after(() => rm(temp, { recursive: true, force: true }));
 const options = { app: {}, display: async () => null, beforeJump() {} };
-const goPath = process.env.SOURCE_OBSERVER_GO || detectGo();
-const goplsPath = process.env.SOURCE_OBSERVER_GOPLS || detectGopls();
+const goPath = process.env.CODE_DOCK_GO || detectGo();
+const goplsPath = process.env.CODE_DOCK_GOPLS || detectGopls();
 const intelephense = path.resolve('node_modules/intelephense/lib/intelephense.js');
 const hasGo = existsSync(goPath) && existsSync(goplsPath);
 const fixtures = async (name) => {

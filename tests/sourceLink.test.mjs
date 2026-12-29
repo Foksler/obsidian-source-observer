@@ -11,7 +11,7 @@ const workspace = path.join(dir, 'callsrunner'), project = path.join(workspace, 
 const filePath = path.join(project, 'go.mod');
 await mkdir(project, { recursive: true });
 await writeFile(filePath, 'module example.invalid/router\n\ngo 1.24\n');
-const link = { action: 'source-observer', vault: 'context-docs', file: 'router/go.mod', line: '3', column: '4' };
+const link = { action: 'code-dock', vault: 'context-docs', file: 'router/go.mod', line: '3', column: '4' };
 function resolve(changes = {}, openedFolderPaths = [workspace], settings = {}) {
 	return resolveSourceLink({ ...link, ...changes }, link.vault, {
 		...DEFAULT_SETTINGS, lastOpenedPath: workspace, openedFolderPaths, ...settings,
@@ -21,6 +21,8 @@ function resolve(changes = {}, openedFolderPaths = [workspace], settings = {}) {
 test('open a workspace-relative file or prefer the explicitly named project tab', () => {
 	const target = { filePath, line: 3, column: 4, rootPath: workspace };
 	assert.deepEqual(resolve(), target);
+	assert.deepEqual(resolve({ action: 'source-observer' }), target, 'links from before the rename');
+	assert.equal(resolve({ action: 'other' }), null);
 	assert.deepEqual(resolve({}, null), target);
 	assert.deepEqual(resolve({}, [project, workspace]), { ...target, rootPath: project });
 	assert.deepEqual(resolve({ file: 'callsrunner/router/go.mod' }, [project, workspace]), target);
@@ -32,7 +34,7 @@ test('open a workspace-relative file or prefer the explicitly named project tab'
 test('decode URI components once, including Unicode, spaces, reserved characters and literal escapes', async () => {
 	const name = 'Привет 😀 #1 + & %2F.ts';
 	await writeFile(path.join(project, name), 'sample');
-	const url = new URL('obsidian://source-observer?vault=context-docs&file=' + encodeURIComponent('router/' + name));
+	const url = new URL('obsidian://code-dock?vault=context-docs&file=' + encodeURIComponent('router/' + name));
 	const target = resolveSourceLink({ action: url.hostname, ...Object.fromEntries(url.searchParams) }, link.vault,
 		{ ...DEFAULT_SETTINGS, openedFolderPaths: [workspace] });
 	assert.deepEqual(target, { rootPath: workspace, filePath: path.join(project, name), line: 1, column: 1 });

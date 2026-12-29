@@ -7,7 +7,7 @@ import { renderFindLocation, renderFindSnippet } from './findInFilesResults.ts';
 import { RegexHelpModal } from './regexHelpModal.ts';
 import { addVerticalSplitter } from './verticalSplitter.ts';
 import type { SearchMatch } from '../search/index.ts';
-import type { SourceObserverSettings } from '../app/index.ts';
+import type { CodeDockSettings } from '../app/index.ts';
 
 export class FindInFilesModal extends Modal {
 	private lifecycle = new Component();
@@ -37,7 +37,7 @@ export class FindInFilesModal extends Modal {
 	private limit = 200;
 	private total = 0;
 	private more!: HTMLButtonElement;
-	constructor(app: App, private context: FindInFilesContext, private settings: SourceObserverSettings,
+	constructor(app: App, private context: FindInFilesContext, private settings: CodeDockSettings,
 		private chooseMatch: (match: SearchMatch) => void, private didClose: (state: FindInFilesState) => void, saved?: FindInFilesState) {
 		super(app);
 		this.state = initialFindState(context, saved);

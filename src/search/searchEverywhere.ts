@@ -160,7 +160,7 @@ export async function searchEverywhere(context: EverywhereContext, tab: SearchTa
 		const match = createFileMatcher(query);
 		return { results: context.actions.map((action) => ({ action, score: query.trim() ? match(action.name) : 0 }))
 			.filter((item) => item.score !== null).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-			.map(({ action }) => ({ id: `action:${action.id}`, category: 'actions', name: action.name, detail: 'Source Observer action', action })) };
+			.map(({ action }) => ({ id: `action:${action.id}`, category: 'actions', name: action.name, detail: 'Code Dock action', action })) };
 	});
 	if (context.symbols && (tab === 'classes' || tab === 'symbols' || (tab === 'all' && query.trim()))) {
 		run(tab === 'classes' ? 'classes' : 'symbols', async () => {

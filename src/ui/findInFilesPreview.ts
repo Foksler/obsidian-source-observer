@@ -3,13 +3,13 @@ import { EditorView } from '@codemirror/view';
 import { CodePane } from './codePane.ts';
 import { renderFindFileHeader } from './findInFilesResults.ts';
 import type { SearchMatch, SearchOptions } from '../search/index.ts';
-import type { SourceObserverSettings } from '../app/index.ts';
+import type { CodeDockSettings } from '../app/index.ts';
 
 /** A separate read-only editor: browsing results never changes the main editor. */
 export class FindInFilesPreview {
 	private pane: CodePane;
 	private generation = 0;
-	constructor(private header: HTMLElement, private body: HTMLElement, settings: SourceObserverSettings, private root: string) {
+	constructor(private header: HTMLElement, private body: HTMLElement, settings: CodeDockSettings, private root: string) {
 		this.pane = new CodePane(body, settings.fontSize, settings.syntaxTheme, () => {}, settings.editorFontFamily, settings.editorFontLigatures, { readOnly: true });
 		this.pane.setShortcuts(settings.shortcuts);
 	}

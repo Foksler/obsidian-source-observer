@@ -339,7 +339,7 @@ export class LanguageLsp {
             return;
         const detail = error instanceof Error ? `: ${error.message}` : '';
         const project = path.basename(root);
-        new Notice(`Source Observer: ${reason}${project ? ` in ${project}` : ''}${detail}`);
+        new Notice(`Code Dock: ${reason}${project ? ` in ${project}` : ''}${detail}`);
     }
     /** Releases this consumer; the plugin registry owns shared server shutdown. */
     dispose() {

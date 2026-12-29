@@ -2,7 +2,7 @@ import { realpathSync, statSync } from 'fs';
 import * as path from 'path';
 import { containsFile, FileScope } from '../files/index.ts';
 import { normalizeFolderWorkspace } from '../workspace/index.ts';
-import type { SourceObserverSettings } from './Settings.ts';
+import type { CodeDockSettings } from './Settings.ts';
 
 export interface SourceTarget {
 	rootPath: string;
@@ -28,11 +28,14 @@ export function verifySourceTarget({ rootPath, filePath }: Pick<SourceTarget, 'r
 	} catch { return false; }
 }
 
+/** The second action keeps links written before the plugin was renamed working. */
+export const SOURCE_LINK_ACTIONS = ['code-dock', 'source-observer'];
+
 /** Obsidian already decoded the URI. Never reinterpret percent escapes as path separators. */
 export function resolveSourceLink(params: Readonly<Record<string, string>>, vault: string,
-	settings: SourceObserverSettings): SourceTarget | null {
+	settings: CodeDockSettings): SourceTarget | null {
 	// Desktop may consume the vault parameter when routing the URI to this window.
-	if (params.action !== 'source-observer' || !vault || (params.vault !== undefined && params.vault !== vault)
+	if (!SOURCE_LINK_ACTIONS.includes(params.action ?? '') || !vault || (params.vault !== undefined && params.vault !== vault)
 		|| Object.keys(params).some(key => !['action', 'vault', 'file', 'line', 'column'].includes(key))) return null;
 	const { file } = params;
 	const line = coordinate(params.line), column = coordinate(params.column);

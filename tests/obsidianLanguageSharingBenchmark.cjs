@@ -1,11 +1,11 @@
 // Official CLI eval acceptance, disposable PHP/Go project. Not a latency comparison.
 module.exports=async function(app,tools,outputPath){
  const fs=require('fs'),path=require('path'),os=require('os'),child=require('child_process'),crypto=require('crypto');
- const leaves=app.workspace.getLeavesOfType('source-observer');if(leaves.length!==1)throw Error('Use one Source Observer view');
- const view=require('./helpers/installedViewAccess.cjs')(leaves[0].view),plugin=app.plugins.plugins['source-observer'];if(view.codePane.dirty||view.codePane.conflictPath)throw Error('Resolve the current document first');
- const dataPath=path.join(app.vault.adapter.getBasePath(),app.vault.configDir,'plugins/source-observer/data.json'),bytes=fs.readFileSync(dataPath);
+ const leaves=app.workspace.getLeavesOfType('code-dock');if(leaves.length!==1)throw Error('Use one Code Dock view');
+ const view=require('./helpers/installedViewAccess.cjs')(leaves[0].view),plugin=app.plugins.plugins['code-dock'];if(view.codePane.dirty||view.codePane.conflictPath)throw Error('Resolve the current document first');
+ const dataPath=path.join(app.vault.adapter.getBasePath(),app.vault.configDir,'plugins/code-dock/data.json'),bytes=fs.readFileSync(dataPath);
  const original={settings:JSON.parse(JSON.stringify(plugin.settings)),folder:view.repoPath,folders:[...view.folderPaths],sessions:new Map(view.folderSessions),editor:view.codePane.captureSession(),tabs:view.editorTabs.captureState(),treeQuery:view.treeSearchInput.value,changesQuery:view.changesQuery,previews:new Set(view.previewFiles),recent:[...view.recentFiles]};
- const root=fs.realpathSync(fs.mkdtempSync(path.join(tools.fixtureParent??os.tmpdir(),'source-observer-language-'))),children=[],spawn=child.spawn;
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(tools.fixtureParent??os.tmpdir(),'code-dock-language-'))),children=[],spawn=child.spawn;
  const result={schema:1,profile:'Installed background-first then editor reuse, live-buffer symbols and bounded idle shutdown. Disposable project; no latency comparison. Alternating startup probes avoid the pre-existing Intelephense empty-prefix cache; production query behavior is unchanged.',harnessSha256:crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),languages:{},success:false};
  const notify=plugin.languages.notify;result.events=[];plugin.languages.notify=function(event){if(event.type==='failed')result.events.push({type:event.type,message:event.error?.message});return notify.call(this,event);};
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));let editor;
@@ -18,7 +18,7 @@ module.exports=async function(app,tools,outputPath){
    const first=children.length,deadline=performance.now()+5000;
    await view.searchSymbols('Fixture',root);
    const manager=view.searchLsps.get(root);if(!manager)throw Error('Background manager unavailable');
-   let startupResets=0;let background=[];do{background=await view.searchSymbols('Fixture',root);if(background.some(s=>s.name==='FixtureBefore'))break;if(performance.now()>deadline){const all=await manager.workspaceSymbols('');result.backgroundDebug={count:background.length,names:background.map(s=>s.name),allNames:all.map(s=>s.name).slice(0,20),registry:plugin.languages.diagnostics(),stderr:children.slice(first).map(c=>c.stderr.split('\n').filter(s=>s.length<500).slice(-12)),protocol:children.slice(first).map(c=>({server:c.server,client:c.client}))};throw Error(language+' background symbols unavailable');}await manager.workspaceSymbols('__SourceObserverResetProbe');startupResets++;await sleep(100);}while(true);
+   let startupResets=0;let background=[];do{background=await view.searchSymbols('Fixture',root);if(background.some(s=>s.name==='FixtureBefore'))break;if(performance.now()>deadline){const all=await manager.workspaceSymbols('');result.backgroundDebug={count:background.length,names:background.map(s=>s.name),allNames:all.map(s=>s.name).slice(0,20),registry:plugin.languages.diagnostics(),stderr:children.slice(first).map(c=>c.stderr.split('\n').filter(s=>s.length<500).slice(-12)),protocol:children.slice(first).map(c=>({server:c.server,client:c.client}))};throw Error(language+' background symbols unavailable');}await manager.workspaceSymbols('__CodeDockResetProbe');startupResets++;await sleep(100);}while(true);
    if(children.length-first!==1)throw Error(language+' background created unexpected processes');
    await view.activateFolder(root);await view.openTab({filePath:file,kind:'code'});editor=await view.codePane.open(file);if(!editor)throw Error('Editor unavailable');
    const initial=await view.languageNavigation.symbols(undefined,file);if(!initial.some(s=>s.name==='FixtureBefore'))throw Error(language+' document symbols unavailable');

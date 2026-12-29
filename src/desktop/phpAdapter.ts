@@ -60,7 +60,7 @@ export function phpAdapter(nodePath: string, serverPath: string, licenceKey: str
 		command: () => nodePath && serverPath ? { executable: nodePath, args: [serverPath, '--stdio'] } : null,
 		missingMessage: 'PHP navigation needs Node.js and Intelephense; set their paths in settings.',
 		initializationOptions(root) {
-			const cache = path.join(os.homedir(), '.cache', 'source-observer-intelephense');
+			const cache = path.join(os.homedir(), '.cache', 'code-dock-intelephense');
 			const storage = path.join(cache, createHash('sha256').update(root).digest('hex'));
 			return { storagePath: path.join(storage, 'workspace'), globalStoragePath: path.join(storage, 'global'),
 				...(licenceKey ? { licenceKey } : {}) };

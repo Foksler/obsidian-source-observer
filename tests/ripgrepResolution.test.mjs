@@ -6,7 +6,7 @@ import test, { mock } from 'node:test';
 import { configureRipgrep, resolveRipgrep, ripgrepCandidates } from '../src/files/rgRunner.ts';
 
 async function executable(t, name = 'custom-ripgrep') {
-	const dir = await mkdtemp(path.join(os.tmpdir(), 'source-observer-rg-'));
+	const dir = await mkdtemp(path.join(os.tmpdir(), 'code-dock-rg-'));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	const file = path.join(dir, name);
 	await writeFile(file, '#!/bin/sh\n');

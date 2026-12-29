@@ -7,7 +7,7 @@ import test from 'node:test';
 import { build } from 'esbuild';
 
 test('cancelling one index waiter preserves the shared build; invalidated pending builds cannot publish stale paths', async (t) => {
-	const directory = await mkdtemp(path.join(os.tmpdir(), 'source-observer-lifecycle-'));
+	const directory = await mkdtemp(path.join(os.tmpdir(), 'code-dock-lifecycle-'));
 	t.after(() => rm(directory, { recursive: true, force: true }));
 	const outfile = path.join(directory, 'index.mjs');
 	const scans = [];

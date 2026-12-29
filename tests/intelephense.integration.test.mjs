@@ -13,7 +13,7 @@ import { Text } from '@codemirror/state';
 const serverPath = path.resolve('node_modules/intelephense/lib/intelephense.js');
 
 it('starts Intelephense and supports symbols, definitions, hover and references', { timeout: 30000, skip: !existsSync(serverPath) }, async () => {
-	const root = await mkdtemp(path.join(tmpdir(), 'source-observer-lsp-'));
+	const root = await mkdtemp(path.join(tmpdir(), 'code-dock-lsp-'));
 	const phpPath = path.join(root, 'src', 'Example.php');
 	const targetPath = path.join(root, 'src', 'TargetService.php');
 	const source = '<?php\nnamespace Fixture;\nclass Example { public function make(): TargetService { return new TargetService(); } public function greet(): string { return "hello"; } public function run(): string { return $this->greet(); } }\n';

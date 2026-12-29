@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import process from 'node:process';
 
-export function sourceObserverUri(url) {
+export function codeDockUri(url) {
 	if (typeof url !== 'string') return null;
 	const match = /^https:\/\/so\.invalid\/#([^\s:?#&]+):([1-9][0-9]*):([1-9][0-9]*)$/u.exec(url);
 	if (!match) return null;
@@ -16,11 +16,11 @@ export function sourceObserverUri(url) {
 		|| /[\\/:\p{Cc}]/u.test(part))) return null;
 
 	const file = encodeURIComponent(parts.join('/'));
-	return `obsidian://source-observer?vault=context-docs&file=${file}&line=${line}&column=${column}`;
+	return `obsidian://code-dock?vault=context-docs&file=${file}&line=${line}&column=${column}`;
 }
 
 if (import.meta.main) {
-	const uri = sourceObserverUri(process.env.HERDR_PLUGIN_CLICKED_URL);
+	const uri = codeDockUri(process.env.HERDR_PLUGIN_CLICKED_URL);
 	if (uri) execFileSync('/usr/bin/open', [uri]);
 	else process.exitCode = 1;
 }

@@ -7,7 +7,7 @@ import { it } from 'node:test';
 import { createIntelephenseSettings, findWorkspaceComposerRoots } from '../src/language/ProjectDiscovery.ts';
 
 it('finds nested Composer roots lazily and excludes generic and registered worktrees by default', async () => {
-	const root = await mkdtemp(path.join(tmpdir(), 'source-observer-roots-'));
+	const root = await mkdtemp(path.join(tmpdir(), 'code-dock-roots-'));
 	try {
 		const appRoot = path.join(root, 'predictions');
 		const conventionalWorktree = path.join(root, 'worktrees', 'copy');
@@ -41,7 +41,7 @@ it('finds nested Composer roots lazily and excludes generic and registered workt
 });
 
 it('finds registered worktrees when the selected parent is not itself a Git repository', async () => {
-	const root = await mkdtemp(path.join(tmpdir(), 'source-observer-container-'));
+	const root = await mkdtemp(path.join(tmpdir(), 'code-dock-container-'));
 	const repository = path.join(root, 'predictions');
 	const linked = path.join(root, 'predictions-author-stats');
 	try {
