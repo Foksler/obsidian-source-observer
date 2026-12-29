@@ -139,8 +139,8 @@ no adapter or system handlers.
 ## Development
 
 ```bash
-git clone https://github.com/Foksler/obsidian-source-observer.git
-cd obsidian-source-observer
+git clone https://github.com/Foksler/code-dock.git
+cd code-dock
 npm ci
 npm run dev    # watch mode
 npm run build  # production build

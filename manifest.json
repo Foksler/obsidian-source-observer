@@ -5,6 +5,6 @@
 	"minAppVersion": "1.7.2",
 	"description": "Browse local codebases, view syntax-highlighted files, and review Git diffs without leaving your vault.",
 	"author": "Foksler",
-	"authorUrl": "https://github.com/Foksler/obsidian-source-observer",
+	"authorUrl": "https://github.com/Foksler/code-dock",
 	"isDesktopOnly": true
 }
